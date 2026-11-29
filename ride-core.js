@@ -6,12 +6,12 @@
   const api = factory(elevation, source);
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.VELOXCore = api;
-})(typeof self !== "undefined" ? self : this, function (elevation, source) {
+})(typeof self !== "undefined" ? self : this, function createCore(elevation, source, lab) {
   "use strict";
   const finite = Number.isFinite;
   const FILTERS = Object.freeze({
-    minDistanceM: 0.8, maxDistanceM: 150, maxGapSeconds: 30, minMovingSpeedKmh: 1.5,
-    maxSpeedKmh: 100, maxHorizontalAccuracyM: 80, stationaryDopplerMps: 0.3, dopplerNoiseMaxKmh: 20
+    minDistanceM: 0.8, maxDistanceM: 150, maxGapSeconds: lab?.maxGapSeconds ?? 30, minMovingSpeedKmh: 1.5,
+    maxSpeedKmh: 100, maxHorizontalAccuracyM: lab?.maxHorizontalAccuracyM ?? 80, stationaryDopplerMps: 0.3, dopplerNoiseMaxKmh: 20
   });
   const GRADE = Object.freeze({ baseM: 50, flatPct: 1.5, maxAbsPct: 35, climbMergeM: 100, climbMinDistanceM: 150, climbMinGainM: 8 });
 
@@ -175,7 +175,7 @@
 
   /* Rohhöhen für die Höhen-Engine. Stillstands-Samples werden ausgelassen (stehende GPS-Höhe
      ist nur Rauschen), echte Lücken beginnen ein neues Segment. */
-  function buildElevation(points, cls, heightStatus) {
+  function buildElevation(points, cls, heightStatus, onSmoothed) {
     const raw = [];
     let distance = 0, segment = 0;
     for (let i = 0; i < points.length; i++) {
@@ -201,7 +201,7 @@
       raw.push({ pointIndex:i, distanceM: distance, altitude: p.alt, time: p.t, segment, accuracy: acc,
         source: p.altSource || "gps", lat: p.lat, lon: p.lon });
     }
-    const processed = elevation.process(raw, heightStatus ? {onSpike:p=>{heightStatus[p.pointIndex]="altitude-spike";}} : undefined);
+    const processed = elevation.process(raw, {onSmoothed, onSpike:heightStatus ? p=>{heightStatus[p.pointIndex]="altitude-spike";} : undefined});
     return {
       samples: processed.samples, coveredM: processed.coveredM, gain: processed.gain, loss: processed.loss, distanceM: distance,
       validCount: processed.validCount, totalCount: points.length, minimum: processed.min, maximum: processed.max,
@@ -307,15 +307,26 @@
   }
 
   /* Stopps: zusammenhängende Stillstands-Intervalle ab 10 s; Pausen der App beenden einen Stopp. */
-  function stopStats(points, cls, pauses) {
-    let count = 0, total = 0, longest = 0, current = 0, valid = 0;
-    const finish = () => { if (current >= 10) { count++; total += current; longest = Math.max(longest, current); } current = 0; };
+  function stopStats(points, cls, pauses, events) {
+    let count = 0, total = 0, longest = 0, current = 0, valid = 0, first, last;
+    const finish = () => {
+      if (current >= 10) {
+        count++;
+        total += current;
+        longest = Math.max(longest, current);
+        if (events) events.push({fromIndex:first, toIndex:last, durationS:current});
+      }
+      current = 0;
+    };
     for (let i = 1; i < points.length; i++) {
       const c = cls[i];
       if (!c) { finish(); continue; }
       if (c.kind === "gap" || overlapsPause(points[i - 1].t, points[i].t, pauses)) { finish(); continue; }
       valid++;
-      if (c.kind === "stopped") current += c.durationS; else finish();
+      if (c.kind === "stopped") {
+        if (!current) first=i-1;
+        last=i; current+=c.durationS;
+      } else finish();
     }
     finish();
     return valid ? { count, longestSeconds: longest, totalSeconds: total } : { count: null, longestSeconds: null, totalSeconds: null };
@@ -362,7 +373,7 @@
     const pauses = opts.pauses ?? ridePauses(ride);
     const {points, scan:s, decisions} = scanRide(ride, algorithmVersion, pauses);
     const heightStatus = decisions ? [] : null;
-    const profile = buildElevation(points, s.cls, heightStatus);
+    const profile = buildElevation(points, s.cls, heightStatus, opts.onSmoothed);
     if (decisions) {
       for (const d of decisions) d.heightStatus = heightStatus[d.pointIndex] ?? "duplicate";
     }
@@ -429,7 +440,7 @@
       /* Höhengewinn je Fahrstunde (kein klassisches VAM, das nur Anstiege zählt). */
       climbPerHour: movingSeconds > 0 && profile.coveredM > 0 ? profile.gain / (movingSeconds / 3600) : null,
       maxFromStartM, straightDistanceM, routeStraightness,
-      stops: stopStats(points, s.cls, pauses),
+      stops: stopStats(points, s.cls, pauses, opts.stopEvents),
       rejected: s.rejected, gapSeconds: s.gapSeconds, stoppedGpsSeconds: s.stoppedGpsSeconds
     };
   }
@@ -474,6 +485,15 @@
       (ride.analysisRevision === undefined || (Number.isSafeInteger(ride.analysisRevision) && ride.analysisRevision >= 0)) &&
       (!change || (known(change.before?.version) && change.after?.version === versionOf(ride)));
   }
-  return { summary, validMetadata, LEGACY, CURRENT, versionOf, scanRide, speedProfile, FILTERS, GRADE, haversine, validPoint, classify, ridePauses, overlapsPause, scan, buildElevation, gradeSeries, gradeStats,
+  function experiment(ride, version, parameters, observations) {
+    const {maxGapSeconds, maxHorizontalAccuracyM} = parameters;
+    if (!finite(maxGapSeconds) || maxGapSeconds < 1 || maxGapSeconds > 180 ||
+        !finite(maxHorizontalAccuracyM) || maxHorizontalAccuracyM < 1 || maxHorizontalAccuracyM > 200) {
+      throw new RangeError("Lücke 1–180 s und Genauigkeit 1–200 m wählen.");
+    }
+    const engine = createCore(elevation, source, {maxGapSeconds,maxHorizontalAccuracyM});
+    return engine.analyze(ride,{...observations,version});
+  }
+  return { experiment, summary, validMetadata, LEGACY, CURRENT, versionOf, scanRide, speedProfile, FILTERS, GRADE, haversine, validPoint, classify, ridePauses, overlapsPause, scan, buildElevation, gradeSeries, gradeStats,
     fastestKilometer, stopStats, splits, analyze, calcRide: analyze, quantile };
 });

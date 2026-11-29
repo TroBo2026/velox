@@ -133,6 +133,7 @@
     const coveredM=screened.reduce((sum,p,i)=>i && screened[i-1].segment===p.segment ? sum+Math.max(0,p.distanceM-screened[i-1].distanceM) : sum,0);
     const smoothed = screened.map((s, i) => ({ ...s, elevationM: smoothAt(screened, i) }));
 
+    if (opts.onSmoothed) smoothed.forEach(s=>opts.onSmoothed(s.pointIndex,s.elevationM));
     const rows = [];
     for (let i = 0; i < smoothed.length;) {
       let j = i;
