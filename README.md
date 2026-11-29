@@ -7,11 +7,13 @@
 
 VELOX ist ein local-first Fahrrad-Tracker. Die Produktvision steht in [`docs/PRODUCT_VISION.md`](docs/PRODUCT_VISION.md). Dieses Repository enthält einen testbaren **Web-App-Prototyp (PWA) für iPhone und iPad** sowie ein vorbereitetes **natives SwiftUI-Projekt** (`ios/`).
 
-**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0150) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
+**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0151) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
 
 ---
 
-## Aktueller Stand – Version 0.15.0
+## Aktueller Stand – Version 0.15.1
+
+Der Diagnoseexport einer einzelnen Tour enthält die gespeicherte Quelle und den ausgewählten Rechenversuch. Das Beispiel ist vollständig synthetisch. [Rechenvertrag und lokales Lesen](docs/ANALYSIS_SPEC.md#diagnose-json-revision-2) · [JSON-Schema](docs/diagnostics-export.schema.json) · [Beispieldatei](tests/fixtures/diagnostics-synthetic.json) · [Geräte- und Messplan](docs/VALIDATION.md)
 
 ### Aufzeichnung
 - GPS-Aufzeichnung mit Pause, Fortsetzen und Tourabschluss; Start auf der Startseite oder direkt auf der Track-Seite. Eine laufende Tour kann nicht versehentlich ein zweites Mal gestartet werden.
@@ -131,7 +133,7 @@ Empfohlene Cloudflare-Pages-Einstellungen:
 
 Nach erfolgreichem Deployment die HTTPS-Adresse auf dem iPhone in Safari öffnen und den Standortzugriff erlauben. Optional über Safari → Teilen → Zum Home-Bildschirm hinzufügen.
 
-**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v49`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
+**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v50`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
 
 ## Entwicklung und Tests
 
@@ -196,6 +198,8 @@ Die zentrale Roadmap führt die Phasen 0–7, bestehende Funktionen, offene Aufg
 ---
 
 ## Versionsverlauf
+
+**0.15.1** – Dokumentiertes Diagnose-JSON mit nachvollziehbaren Segmenten und Kennzahlen, präzisere Replay-Pausengrenzen und Validierungsplan.
 
 **0.15.0** – Lokales Diagnosezentrum mit interaktiver Streckenkarte, Messverläufen, Algorithmuslabor, Replay und Export.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.1 – Diagnoseexport und Validierung
+
+Der lokale JSON-Export enthält jetzt die Zeitbilanz, Geschwindigkeits- und Höhenstatistik, Streckensegmente, Lückengrenzen, Qualitätskennzahlen und Kilometerabschnitte des ausgewählten Versuchs. Das Schema und ein synthetischer Export liegen im Repository. Im Replay beginnt eine Pause exakt am gespeicherten Zeitpunkt. Bei einem manuell gewählten Fix ohne Sensorzeit kennzeichnet die Anzeige den fehlenden Zeitpunkt. Der praktische Geräte- und Vergleichsplan steht in [docs/VALIDATION.md](docs/VALIDATION.md).
+
 ## 0.15.0 – Diagnostics, Algorithmuslabor und Replay
 
 Abgeschlossene Fahrten öffnen ein eigenes lokales Diagnosezentrum. Messpunkt, Karte, Diagramm und Replay sind verknüpft. Das Labor vergleicht Versionen und Filtergrenzen auf derselben Beobachtungsfolge. JSON, CSV und GPX werden nur auf Anforderung lokal erzeugt.
