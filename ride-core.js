@@ -2,10 +2,11 @@
    Höhenprofil, Steigungen, Anstiege, Stopps und Splits. Browser: window.VELOXCore, Node: module.exports. */
 (function (root, factory) {
   const elevation = (typeof module === "object" && module.exports) ? require("./elevation-core.js") : root.VELOXElevation;
-  const api = factory(elevation);
+  const source = typeof module === "object" && module.exports ? require("./gps-source.js") : root.VELOXSource;
+  const api = factory(elevation, source);
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.VELOXCore = api;
-})(typeof self !== "undefined" ? self : this, function (elevation) {
+})(typeof self !== "undefined" ? self : this, function (elevation, source) {
   "use strict";
   const finite = Number.isFinite;
   const FILTERS = Object.freeze({
@@ -27,11 +28,14 @@
      gap     – nicht verwertbar (Lücke, Sprung, schlechte Genauigkeit …): zählt weder Strecke noch Fahrzeit
      stopped – Stillstand / GPS-Rauschen: zählt Zeit als Standzeit, aber keine Strecke
      moving  – gültige Fahrt */
-  function classify(prev, cur, useDoppler) {
+  function classify(prev, cur, useDoppler, version) {
     if (!validPoint(prev) || !validPoint(cur)) return { kind: "gap", reason: "invalid", durationS: 0 };
     const durationS = (cur.t - prev.t) / 1000;
     if (!finite(durationS) || durationS <= 0) return { kind: "gap", reason: "clock", durationS: 0 };
     if (durationS > FILTERS.maxGapSeconds) return { kind: "gap", reason: "gap", durationS };
+    if (version === CURRENT && [prev,cur].some(p=>p.accuracy != null && !finite(p.accuracy))) {
+      return {kind:"gap", reason:"accuracy", durationS};
+    }
     const acc = [prev.accuracy, cur.accuracy].filter(finite);
     if (acc.some((v) => v < 0 || v > FILTERS.maxHorizontalAccuracyM)) return { kind: "gap", reason: "accuracy", durationS };
     const distanceM = haversine(prev, cur);
@@ -42,6 +46,10 @@
     const dopplerStill = useDoppler !== false && finite(cur.speed) && cur.speed >= 0 &&
       cur.speed < FILTERS.stationaryDopplerMps && speedKmh < FILTERS.dopplerNoiseMaxKmh;
     const moving = distanceM >= FILTERS.minDistanceM && speedKmh >= FILTERS.minMovingSpeedKmh && !dopplerStill;
+    if (version === CURRENT && !moving) {
+      const reason = dopplerStill ? "sensor-still" : distanceM < FILTERS.minDistanceM ? "short-step" : "slow-step";
+      return {kind:"stopped", reason, distanceM, durationS, speedKmh};
+    }
     return { kind: moving ? "moving" : "stopped", distanceM, durationS, speedKmh };
   }
 
@@ -54,7 +62,68 @@
     });
   }
 
-  function scan(points, pauses) {
+  const LEGACY = "web-0.13.1", CURRENT = "web-2.0";
+  const DRIFT_CAP_M = 20;
+  function versionOf(ride) {
+    return ride?.analysisVersion ?? LEGACY;
+  }
+  function prepare(ride, version) {
+    if (version !== CURRENT && version !== LEGACY) throw new Error("Unbekannte Berechnungsversion.");
+    const stored = Array.isArray(ride?.points) ? ride.points : [];
+    const raw = ride?.rawCapture;
+    if (version === LEGACY) return {points:stored};
+    const prefix = raw ? raw.legacyPointCount : stored.length;
+    const inputs = raw ? stored.slice(0,prefix).concat(raw.observations.map(source.project)) : stored;
+    const points = [], indices = [], decisions = [];
+    let previous;
+    for (const [i, point] of inputs.entries()) {
+      const duplicate = validPoint(point) && validPoint(previous) && point.t === previous.t &&
+        point.lat === previous.lat && point.lon === previous.lon;
+      const gps = i < prefix ? null : raw.observations[i-prefix].gps;
+      const rawHeight = gps === null ? "legacy-unknown" : gps.altitude === null ? "missing" :
+        finite(gps.altitude) && gps.altitude >= -1000 && gps.altitude <= 10000 ? "reported" : "invalid";
+      decisions.push({source:i < prefix ? "legacy" : "gps", index:i < prefix ? i : i-prefix, rawHeight,
+        status:duplicate ? "rejected" : "anchor", reason:duplicate ? "duplicate" : "segment-start"});
+      if (!duplicate) {
+        indices.push(i);
+        points.push(point);
+      }
+      previous = point;
+    }
+    return {points, indices, decisions};
+  }
+  function scanRide(ride, version = versionOf(ride), pauses = ridePauses(ride)) {
+    const input = prepare(ride, version);
+    const result = scan(input.points, pauses, version);
+    if (input.decisions) {
+      input.indices.forEach((index,i) => {
+        const decision = input.decisions[index], interval = result.cls[i], point = input.points[i];
+        if (!validPoint(point)) {
+          decision.status = "rejected";
+          decision.reason = finite(point?.t) ? "coordinates" : "timestamp";
+        } else if (interval) {
+          decision.status = interval.kind === "gap" ? "rejected" : interval.kind;
+          decision.reason = interval.reason || interval.kind;
+        }
+        decision.accuracyM = finite(point?.accuracy) && point.accuracy >= 0 ? point.accuracy : null;
+        decision.pointIndex = i;
+      });
+    }
+    return {points:input.points, scan:result, decisions:input.decisions};
+  }
+  // Require local return evidence before extending the sensor's stationary veto.
+  // Poor accuracy alone must never erase a short ride or a sustained straight line.
+  function stationaryReturn(a, b, c, pauses) {
+    const still = p => validPoint(p) && finite(p.speed) && p.speed >= 0 && p.speed < FILTERS.stationaryDopplerMps &&
+      finite(p.accuracy) && p.accuracy > 0;
+    if (!still(a) || !still(b) || !still(c) || overlapsPause(a.t,c.t,pauses)) return false;
+    const first = classify(a,b,false), second = classify(b,c,false);
+    if (first.kind !== "moving" || second.kind !== "moving") return false;
+    const radius = Math.min(DRIFT_CAP_M,a.accuracy,b.accuracy,c.accuracy);
+    return Math.max(first.distanceM,second.distanceM) <= radius &&
+      haversine(a,c) <= Math.min(first.distanceM,second.distanceM) / 3;
+  }
+  function scan(points, pauses, version = LEGACY) {
     const cls = new Array(points.length).fill(null), intervals = [], speedValues = [];
     const rejected = { invalid: 0, clock: 0, gap: 0, jump: 0, speed: 0, accuracy: 0, pause: 0 };
     let run = 0, distanceM = 0, movingSeconds = 0, gapSeconds = 0, stoppedGpsSeconds = 0, acceptedIntervals = 0;
@@ -79,7 +148,13 @@
         run++;
         continue;
       }
-      const c = classify(points[i - 1], points[i], dopplerUsable);
+      const c = classify(points[i - 1], points[i], dopplerUsable, version);
+      if (version === CURRENT && c.kind === "moving" && dopplerUsable &&
+          (stationaryReturn(points[i-2],points[i-1],points[i],pauses) ||
+           stationaryReturn(points[i-1],points[i],points[i+1],pauses))) {
+        c.kind = "stopped";
+        c.reason = "stationary-drift";
+      }
       cls[i] = c;
       if (c.kind === "gap") {
         rejected[c.reason] = (rejected[c.reason] || 0) + 1;
@@ -100,27 +175,33 @@
 
   /* Rohhöhen für die Höhen-Engine. Stillstands-Samples werden ausgelassen (stehende GPS-Höhe
      ist nur Rauschen), echte Lücken beginnen ein neues Segment. */
-  function buildElevation(points, cls) {
+  function buildElevation(points, cls, heightStatus) {
     const raw = [];
     let distance = 0, segment = 0;
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
+      if (heightStatus) heightStatus[i] = "invalid-position";
       if (!validPoint(p)) { segment++; continue; }
       if (i > 0 && cls[i]) {
         const c = cls[i];
         if (c.kind === "gap") segment++;
         else if (c.kind === "moving") distance += c.distanceM;
-        else continue;
+        else { if (heightStatus) heightStatus[i] = "stationary"; continue; }
       }
       const hasAcc = p.altAccuracy !== undefined && p.altAccuracy !== null;
       const acc = finite(p.altAccuracy) ? p.altAccuracy : null;
       const ok = finite(p.alt) && p.alt >= -1000 && p.alt <= 10000 && (!hasAcc || (acc !== null && acc >= 0 && acc <= 35));
       // Missing or unreliable altitude is a real profile break: never interpolate across it.
-      if (!ok) { segment++; continue; }
-      raw.push({ distanceM: distance, altitude: p.alt, time: p.t, segment, accuracy: acc,
+      if (!ok) {
+        if (heightStatus) heightStatus[i] = p.alt == null ? "unavailable" : "invalid-height-or-accuracy";
+        segment++;
+        continue;
+      }
+      if (heightStatus) heightStatus[i] = "used";
+      raw.push({ pointIndex:i, distanceM: distance, altitude: p.alt, time: p.t, segment, accuracy: acc,
         source: p.altSource || "gps", lat: p.lat, lon: p.lon });
     }
-    const processed = elevation.process(raw);
+    const processed = elevation.process(raw, heightStatus ? {onSpike:p=>{heightStatus[p.pointIndex]="altitude-spike";}} : undefined);
     return {
       samples: processed.samples, coveredM: processed.coveredM, gain: processed.gain, loss: processed.loss, distanceM: distance,
       validCount: processed.validCount, totalCount: points.length, minimum: processed.min, maximum: processed.max,
@@ -277,10 +358,14 @@
 
   function analyze(ride, options) {
     const opts = options || {};
-    const points = Array.isArray(ride && ride.points) ? ride.points : [];
+    const algorithmVersion = opts.version ?? versionOf(ride);
     const pauses = opts.pauses ?? ridePauses(ride);
-    const s = scan(points, pauses);
-    const profile = buildElevation(points, s.cls);
+    const {points, scan:s, decisions} = scanRide(ride, algorithmVersion, pauses);
+    const heightStatus = decisions ? [] : null;
+    const profile = buildElevation(points, s.cls, heightStatus);
+    if (decisions) {
+      for (const d of decisions) d.heightStatus = heightStatus[d.pointIndex] ?? "duplicate";
+    }
     const series = gradeSeries(profile.samples);
     const grades = gradeStats(series);
 
@@ -324,6 +409,7 @@
       }
     }
     return {
+      algorithmVersion, decisions, quality:decisions ? pointQuality(decisions) : null,
       points, intervals: s.intervals, scan: s, distanceM: s.distanceM,
       totalSeconds, pauseSeconds, unlocatedPauseSeconds, elapsedSeconds, movingSeconds, stoppedSeconds, unknownSeconds,
       movingRatio: elapsedSeconds > 0 ? Math.min(1, movingSeconds / elapsedSeconds) : null,
@@ -348,6 +434,46 @@
     };
   }
 
-  return { FILTERS, GRADE, haversine, validPoint, classify, ridePauses, overlapsPause, scan, buildElevation, gradeSeries, gradeStats,
+  function speedProfile(c){
+    const runs=new Map();let distance=0, segment=0, previous;
+    c.intervals.forEach(it=>{
+      distance+=it.distanceM;
+      if(previous && (previous.run!==it.run || (c.algorithmVersion===CURRENT && previous.toIndex!==it.fromIndex)))segment++;
+      if(!runs.has(segment))runs.set(segment,[]);
+      runs.get(segment).push({x:distance,speed:it.speedKmh,run:segment,lat:it.to.lat,lon:it.to.lon});
+      previous=it;
+    });
+    const out=[];
+    runs.forEach(list=>list.forEach((s,i)=>{
+      const w=list.slice(Math.max(0,i-2),Math.min(list.length,i+3)).map(v=>v.speed).sort((a,b)=>a-b);
+      out.push({x:s.x,y:w[Math.floor(w.length/2)],segment:s.run,lat:s.lat,lon:s.lon});
+    }));
+    return out.sort((a,b)=>a.x-b.x);
+  }
+  function pointQuality(decisions) {
+    const counts = {anchor:0, moving:0, stopped:0, rejected:0};
+    const reasons = {};
+    for (const decision of decisions) {
+      counts[decision.status]++;
+      reasons[decision.reason] = (reasons[decision.reason] || 0) + 1;
+    }
+    const total = decisions.length;
+    return {counts, reasons, total, usableFraction:total ? (counts.moving + counts.stopped) / total : null};
+  }
+
+  function summary(result) {
+    return {version:result.algorithmVersion, distanceM:result.distanceM, movingSeconds:result.movingSeconds,
+      maxSpeed:result.movingSeconds ? result.maxSpeed : null, stops:result.stops.count,
+      gain:result.elevationProfile.coveredM > 0 ? result.elevationGain : null,
+      rejected:result.quality?.counts.rejected ?? null};
+  }
+  function validMetadata(ride) {
+    const known = v => v === LEGACY || v === CURRENT;
+    const change = ride.analysisChange;
+    return known(versionOf(ride)) && source.validCapture(ride.rawCapture,ride.points?.length) &&
+      (ride.analysisRevision === undefined || (Number.isSafeInteger(ride.analysisRevision) && ride.analysisRevision >= 0)) &&
+      (!change || (known(change.before?.version) && change.after?.version === versionOf(ride)));
+  }
+  return { summary, validMetadata, LEGACY, CURRENT, versionOf, scanRide, speedProfile, FILTERS, GRADE, haversine, validPoint, classify, ridePauses, overlapsPause, scan, buildElevation, gradeSeries, gradeStats,
     fastestKilometer, stopStats, splits, analyze, calcRide: analyze, quantile };
 });
