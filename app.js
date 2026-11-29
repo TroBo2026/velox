@@ -875,7 +875,7 @@
       metric("Fahrzeit in Bewegung",hasGps?fmtTime(c.movingSeconds):"–")+
       metric("Dauer ohne manuelle Pausen",hasDuration?fmtTime(c.elapsedSeconds):"–")+
       metric("Stand- und Lückenzeit",hasDuration&&c.unknownSeconds!==null?fmtTime(c.stoppedSeconds):"–")+
-      metric("Bewegungsanteil",hasGps&&hasDuration&&c.elapsedSeconds>0?fmt(c.movingRatio,0)+" %":"–")+
+      metric("Bewegungsanteil",hasGps&&hasDuration&&c.unknownSeconds!==null&&c.elapsedSeconds>0?fmt(c.movingRatio,0)+" %":"–")+
       metric("Schnellster voller Kilometer",c.fastestKilometerSeconds===null?"Kein zusammenhängender Kilometer":fmtTime(c.fastestKilometerSeconds))+
       metric("Erkannte Stopps",stops.count===null?"–":String(stops.count))+
       metric("Längster Stopp",stops.longestSeconds===null?"–":fmtTime(stops.longestSeconds));

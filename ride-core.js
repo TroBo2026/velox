@@ -62,9 +62,9 @@
     const dopplerUsable = points.some((p) => p && finite(p.speed) && p.speed >= 1);
     let latestTime = -Infinity;
     for (let i = 0; i < points.length; i++) {
-      const previousLatest = latestTime;
-      if (finite(points[i]?.t)) latestTime = Math.max(latestTime, points[i].t);
       if (!validPoint(points[i])) { rejected.invalid++; run++; continue; }
+      const previousLatest = latestTime;
+      latestTime = Math.max(latestTime, points[i].t);
       if (i === 0 || !validPoint(points[i - 1])) continue;
       if (points[i].t <= previousLatest || points[i - 1].t < previousLatest) {
         cls[i] = { kind: "gap", reason: "clock", durationS: 0 };
@@ -290,7 +290,13 @@
     const totalSeconds = Math.max(0, (end - start) / 1000);
     const locatedSeconds = locatedPauseMs(start, end, pauses) / 1000;
     const recordedSeconds = finite(ride?.pausedMs) ? Math.min(totalSeconds, ride.pausedMs / 1000) : 0;
-    const pauseSeconds = Math.max(locatedSeconds, recordedSeconds);
+    // pausedMs contains completed pauses. A recovered legacy ride can also have
+    // an open pause while earlier pause boundaries are unavailable.
+    let recordedWithOpen = recordedSeconds;
+    if (ride?.status === "paused" && finite(ride.pauseStarted)) {
+      recordedWithOpen += Math.max(0, (end - Math.max(start, ride.pauseStarted)) / 1000);
+    }
+    const pauseSeconds = Math.min(totalSeconds, Math.max(locatedSeconds, recordedWithOpen));
     const unlocatedPauseSeconds = pauseSeconds - locatedSeconds;
     const elapsedSeconds = finite(opts.elapsedSeconds) ? opts.elapsedSeconds : totalSeconds - pauseSeconds;
     const movingSeconds = s.movingSeconds;

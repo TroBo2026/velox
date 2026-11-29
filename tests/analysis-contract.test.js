@@ -132,6 +132,12 @@ assert.equal(flat.climbPerHour, 0);
 assert.equal(flat.gradeSamples, 0);
 const delayed = Core.analyze({...ride, startedAt: base - 10_000});
 assert.equal(delayed.unknownSeconds, 10);
+const invalidFuture = Core.analyze({points:[point(0,0), {...point(100_000,0), lat:95}, point(1,5), point(2,10)]});
+assert.equal(invalidFuture.movingSeconds, 1, "invalid fix does not poison later timestamps");
+const resumedLegacy = Core.analyze({startedAt:base, status:"paused", pauseStarted:base+12000,
+  pausedMs:3000, pauseIntervals:[{startedAt:base+12000,endedAt:null}]}, {now:base+20000});
+assert.equal(resumedLegacy.pauseSeconds, 11);
+assert.equal(resumedLegacy.unlocatedPauseSeconds, 3);
 const conflict = Core.analyze({...ride, pausedMs: 60_000});
 assert.equal(conflict.unknownSeconds, null, "aggregate pause conflicts with observed intervals");
 const legacyTotal = Core.analyze({startedAt:base, endedAt:base+5013000, pausedMs:600000,
