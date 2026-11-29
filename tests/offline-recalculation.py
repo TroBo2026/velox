@@ -101,7 +101,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
             points.append(dict(t=t, lat=0, lon=lon, accuracy=6, speed=3))
             gps = dict(latitude=0, longitude=lon, altitude=None, accuracy=6,
                        altitudeAccuracy=None, heading=None, speed=3)
-            observations.append(dict(sequence=i, timestamp=t, receivedAt=t+5, state="recording",
+            observations.append(dict(sequence=i, timestamp=None if i==15 else t, receivedAt=t+5, state="recording",
                                      gps=gps, nativeSample=None))
         synthetic = dict(id="offline-diag-test", name="Synthetischer Diagnosetest", startedAt=start,
                          endedAt=t, points=points, status="completed", analysisVersion="web-2.0",
@@ -117,6 +117,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
         page.locator("#openDiagnostics").click()
         page.wait_for_function('document.querySelector("#diag-stats").textContent.includes("5000")')
         assert page.locator("#page-diagnostics").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+        page.locator("#diag-index").fill("16")
+        page.locator("#diag-index").press("Enter")
+        assert "Punkt ohne Sensorzeit" in page.locator("#diag-clock").inner_text()
         page.locator("#diag-index").fill("2501")
         page.locator("#diag-index").press("Enter")
         page.wait_for_function('document.querySelector("#diag-point").textContent.includes("GPS-Zeitlücke")')
@@ -146,6 +149,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
                 assert exported["ride"]["rawCapture"]==synthetic["rawCapture"]
                 assert exported["parameters"]["maxHorizontalAccuracyM"]==3
                 assert len(exported["rows"])==5000
+                assert exported["revision"]==2 and exported["activeVersion"]=="web-2.0"
+                assert exported["version"]=="web-0.13.1" and exported["trackSegments"]==[]
+                assert exported["gaps"][0]["durationS"]==61
+                assert exported["metrics"]["time"]["movingSeconds"]==0
             elif ext=="csv":
                 with path.open() as file:
                     assert len(list(csv.DictReader(file)))==5000

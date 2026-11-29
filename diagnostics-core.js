@@ -42,7 +42,10 @@
         heading:value(gps?gps.gps.heading:p.heading),heightM:value(rawHeight),heightSource:gps?"gps":p.altSource??"legacy",
         rawKmh:finite(rawSpeed)&&rawSpeed>=0?rawSpeed*3.6:null,filteredHeightM:heights[j]??null,
         deltaS,stepM,positionKmh:deltaS>0&&finite(stepM)?stepM/deltaS*3.6:null,filteredKmh:moving?.filteredKmh??null,
-        status,reason,heightStatus:d?.heightStatus??null,cumulativeM,stopId:stopIds[j]??null,
+        status,reason,heightStatus:d?.heightStatus??null,rawHeightState:d?.rawHeight??null,
+        inputHeightM:value(p.alt),inputHeightAccuracyM:value(p.altAccuracy),inputHeightSource:p.altSource??null,
+        acceptedDistanceM:moving?.distanceM??null,acceptedDurationS:moving?.durationS??null,
+        cumulativeM,stopId:stopIds[j]??null,
         fromPoint:moving?.fromIndex??null,gapS:reason==="gap"?interval.durationS:null,
         coverage:Number(finite(rawHeight))+Number(finite(rawSpeed)&&rawSpeed>=0)};
     });
@@ -81,8 +84,9 @@
     let lo=0,hi=timeline.length;
     while(lo<hi){const mid=(lo+hi)>>>1;if(timeline[mid].time<=t)lo=mid+1;else hi=mid;}
     const row=timeline[lo-1]??null,next=timeline[lo];
-    let state=row?.reason??"unknown";
-    if(Core.overlapsPause(t,t+1,Core.ridePauses(model.ride)))state="pause";
+    // A fix rejected because its incoming interval crossed a pause is not itself a pause.
+    let state=row?.reason==="pause"?"unknown":row?.reason??"unknown";
+    if(Core.overlapsPause(t,undefined,Core.ridePauses(model.ride)))state="pause";
     else if(row && next && t>row.time && t<next.time){
       // No position is interpolated. Classify the interval leading to the next fix.
       state=next.reason==="pause"?"unknown":next.reason;
@@ -101,10 +105,36 @@
     }
     return out;
   }
+  function exportJson(model){
+    const {ride,version,parameters,rows,stats,analysis:a}=model;
+    const byPoint=new Map(rows.filter(r=>r.pointIndex!==null).map(r=>[r.pointIndex,r]));
+    function bounds(first,last){
+      const from=byPoint.get(first),to=byPoint.get(last);
+      return {fromRow:from.i,toRow:to.i,startMs:from.time,endMs:to.time};
+    }
+    const stops=model.stopEvents.map(e=>({...e,...bounds(e.fromIndex,e.toIndex)}));
+    const gaps=rows.filter(r=>r.gapS!==null).map(r=>({...bounds(r.pointIndex-1,r.pointIndex),durationS:r.gapS}));
+    const trackSegments=segments(model).map(segment=>segment.map(r=>r.i));
+    const pick=keys=>Object.fromEntries(keys.map(key=>[key,a[key]]));
+    const metrics={
+      time:pick(["totalSeconds","elapsedSeconds","pauseSeconds","unlocatedPauseSeconds","movingSeconds",
+        "stoppedSeconds","stoppedGpsSeconds","gapSeconds","unknownSeconds","movingRatio"]),
+      speed:{...pick(["medianSpeed","p90Speed","p95Speed","p99Speed","fastestKilometerSeconds"]),
+        averageSpeed:a.movingSeconds?a.averageSpeed:null,overallAverage:a.elapsedSeconds?a.overallAverage:null,
+        maxSpeed:a.movingSeconds?a.maxSpeed:null,zones:a.speedZones.map(z=>({...z,max:value(z.max)}))},
+      elevation:{...a.elevationProfile,gain:a.elevationProfile.coveredM>0?a.elevationGain:null,
+        loss:a.elevationProfile.coveredM>0?a.elevationLoss:null,
+        ...pick(["netElevationChange","elevationRange","climbPerHour"])},
+      terrain:{gradeBands:Core.gradeBands(a.gradeSeries),...pick(["gradeAverage","gradeMin","gradeMax","gradeSeries","gradeDistanceM","gradeTerrain","gradeDistribution","longestClimb"])},
+      geography:pick(["maxFromStartM","straightDistanceM","routeStraightness"]),
+      intervalQuality:Core.intervalQuality(a),intervalRejections:a.rejected,stopStatistics:a.stops,kilometers:Core.splits(a.intervals,1000),quality:a.quality
+    };
+    return JSON.stringify({format:"velox-diagnostics",schema:1,revision:2,activeVersion:Core.versionOf(ride),
+      version,parameters,ride,rows,stats,stops,summary:Core.summary(a),trackSegments,gaps,metrics},null,2);
+  }
   function exportFile(model,format){
-    const {ride,version,parameters,rows,stats,analysis}=model;
-    if(format==="json") return JSON.stringify({format:"velox-diagnostics",schema:1,version,parameters,ride,rows,stats,
-      stops:model.stopEvents,summary:Core.summary(analysis)},null,2);
+    const {version,parameters,rows}=model;
+    if(format==="json") return exportJson(model);
     if(format==="gpx"){
       const tracks=segments(model).map(seg=>"<trkseg>"+seg.map(r=>{
         const date=new Date(r.time);

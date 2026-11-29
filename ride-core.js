@@ -58,7 +58,11 @@
     return Array.isArray(pauses) && pauses.some((pause) => {
       const pauseStart = pause && (finite(pause.start) ? pause.start : pause.startedAt);
       const pauseEnd = pause && (finite(pause.end) ? pause.end : pause.endedAt);
-      return finite(pauseStart) && Math.max(start, pauseStart) < Math.min(end, finite(pauseEnd) ? pauseEnd : Infinity);
+      if (!finite(pauseStart)) return false;
+      const until = finite(pauseEnd) ? pauseEnd : Infinity;
+      // An omitted end queries the replay cursor as an instant on [start, end).
+      if (end === undefined) return pauseStart <= start && start < until;
+      return Math.max(start, pauseStart) < Math.min(end, until);
     });
   }
 
@@ -472,6 +476,37 @@
     return {counts, reasons, total, usableFraction:total ? (counts.moving + counts.stopped) / total : null};
   }
 
+  const GRADE_BANDS = [
+    { label: "Starke Abfahrt (< −6 %)", min: -35, max: -6 },
+    { label: "Leichte Abfahrt (−6 bis −2 %)", min: -6, max: -2 },
+    { label: "Flach (−2 bis +2 %)", min: -2, max: 2 },
+    { label: "Leichter Anstieg (+2 bis +6 %)", min: 2, max: 6 },
+    { label: "Steiler Anstieg (> +6 %)", min: 6, max: 35 }
+  ];
+  function gradeBands(series) {
+    const gradeBands = GRADE_BANDS.map((band) => ({ ...band, distance: 0 }));
+    series.forEach((item) => {
+      const band = gradeBands.find((b) => item.grade >= b.min && (item.grade < b.max || (b.max === 35 && item.grade <= 35)));
+      if (band) band.distance += item.weightM;
+    });
+    return gradeBands;
+  }
+  function intervalQuality(c) {
+    const intervalCount = c.scan.intervalCount;
+    const acceptedIntervalCount = c.scan.acceptedIntervals;
+    const acceptedRatio = intervalCount ? acceptedIntervalCount / intervalCount : 0;
+    const accuracyValues = c.points.map((point) => point && point.accuracy).filter((value) => Number.isFinite(value) && value >= 0);
+    const goodAccuracyRatio = accuracyValues.length
+      ? accuracyValues.filter((value) => value <= 20).length / accuracyValues.length
+      : null;
+    const acceptedSegments = c.intervals.length;
+    let quality = "Nicht ausreichend";
+    if (acceptedRatio >= 0.8 && goodAccuracyRatio !== null && goodAccuracyRatio >= 0.7) quality = "Gut";
+    else if (acceptedRatio >= 0.6 && (goodAccuracyRatio === null || goodAccuracyRatio >= 0.4)) quality = "Mittel";
+    else if (acceptedSegments > 0) quality = "Eingeschränkt";
+
+    return {intervalCount,acceptedIntervalCount,acceptedRatio,goodAccuracyRatio,acceptedSegments,quality};
+  }
   function summary(result) {
     return {version:result.algorithmVersion, distanceM:result.distanceM, movingSeconds:result.movingSeconds,
       maxSpeed:result.movingSeconds ? result.maxSpeed : null, stops:result.stops.count,
@@ -494,6 +529,6 @@
     const engine = createCore(elevation, source, {maxGapSeconds,maxHorizontalAccuracyM});
     return engine.analyze(ride,{...observations,version});
   }
-  return { experiment, summary, validMetadata, LEGACY, CURRENT, versionOf, scanRide, speedProfile, FILTERS, GRADE, haversine, validPoint, classify, ridePauses, overlapsPause, scan, buildElevation, gradeSeries, gradeStats,
+  return { gradeBands, intervalQuality, experiment, summary, validMetadata, LEGACY, CURRENT, versionOf, scanRide, speedProfile, FILTERS, GRADE, haversine, validPoint, classify, ridePauses, overlapsPause, scan, buildElevation, gradeSeries, gradeStats,
     fastestKilometer, stopStats, splits, analyze, calcRide: analyze, quantile };
 });
