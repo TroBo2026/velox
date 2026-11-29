@@ -53,7 +53,7 @@ const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.l
  ok((els.rideSplitChart.innerHTML.match(/class="split-row"/g)||[]).length>=7,"1-km-Abschnitte werden angezeigt");
  els.rideSplitLength.listeners.change[0]({target:{value:"5000"}});
  ok((els.rideSplitChart.innerHTML.match(/class="split-row"/g)||[]).length===2&&els.rideSplitChart.innerHTML.includes("Rest"),"5-km-Abschnitte werden mit Rest neu berechnet");
- ok(/ride-time-moving.*ride-time-standing.*ride-time-unknown/.test(els.rideDetail.innerHTML),"Zeitgrafik unterscheidet Bewegung, GPS-Stillstand und übrige Zeit");
+ ok(/ride-time-moving.*ride-time-standing.*ride-time-gap.*ride-time-unknown/.test(els.rideDetail.innerHTML),"Zeitgrafik unterscheidet Bewegung, GPS-Stillstand, GPS-Lücken und übrige Zeit");
  ok(/Stopps/.test(els.rideDetail.innerHTML)&&/Erkannte Stopps<\/span><strong>1<\/strong>/.test(els.rideDetail.innerHTML),"1 Stopp erkannt");
  ok(!/Strecken-Geradlinigkeit<\/span><strong>–/.test(els.rideDetail.innerHTML),"Geradlinigkeit trotz Stopp berechnet");
  const offlineSegmentCount=()=> (els.detailMap.innerHTML.split('<g class="offline-route-lines">')[1]?.split("</g>")[0]?.match(/<polyline/g)||[]).length;
@@ -91,8 +91,19 @@ const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.l
  await els.deleteAll.listeners.click[0]();
  ok(data.has("a")&&activeInDB()?.status==="recording","Archivlöschung schützt eine laufende Tour");
  dialogAnswers.pop();
- // Tour beenden: Bestätigung "stop", Wetter "skip"
- dialogAnswers.push("stop","skip");await els.stopRide.listeners.click[0]();await sleep(300);
+ // Test the opt-in weather path against a local stub only.
+ let weatherRequest;
+ sb.URLSearchParams=URLSearchParams;
+ sb.AbortSignal=AbortSignal;
+ sb.navigator.onLine=true;
+ sb.fetch=async url=>{
+   weatherRequest=new URL(url);
+   sb.navigator.onLine=false;
+   return {ok:true,json:async()=>({hourly:{time:[new Date().toISOString().slice(0,16)],temperature_2m:[12],weather_code:[0]}})};
+ };
+ dialogAnswers.push("stop","auto");await els.stopRide.listeners.click[0]();await sleep(300);
+ ok(weatherRequest?.hostname==="api.open-meteo.com"&&["latitude","longitude"].every(key=>
+   /^-?\d+\.\d{2}$/.test(weatherRequest.searchParams.get(key))),"Opt-in-Wetter erhält nur gerundete Koordinaten");
  ok(data.size===5&&data.has("legacy-run"),"Neue Fahrradtour gespeichert; vorhandener Legacy-Datensatz bleibt erhalten ("+data.size+" in DB)");
  const saved=[...data.values()].find(r=>String(r.id).startsWith("ride-"));
  ok(saved&&saved.status==="completed"&&saved.activityType==="cycling"&&saved.name==="Fahrradtour"&&saved.points.length===121&&saved.points[5].speed===5,"Fahrradaktivität vollständig gespeichert, verspäteter Callback des alten GPS-Watchers verworfen");
@@ -118,6 +129,7 @@ const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.l
  docL.click.forEach(f=>f({target:{closest:()=>({dataset:{page:"rides"}})},preventDefault(){}}));
  await sleep(100);
  await els["ride:velox-demo-tempo:allRides"].listeners.click[0]();
+ ok(els.rideDetail.innerHTML.includes("Kein zusammenhängender Kilometer"),"Fehlender voller Kilometer wird erklärt");
  ok(offlineSegmentCount()===3,"Detailkarte trennt GPS-Lücke und Positionssprung");
  ok(["0,06 km","00:01:06","14,4 km/h"].every(label=>els.rideDetail.innerHTML.includes(label)),"Testsicherung liefert die erwarteten drei Kennzahlen ohne optionale Sensorwerte");
  await els["ride:velox-demo-legacy:allRides"].listeners.click[0]();

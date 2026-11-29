@@ -73,6 +73,9 @@
       points,
       distanceM: c.distanceM,
       movingSeconds: c.movingSeconds,
+      totalSeconds: c.totalSeconds,
+      pauseSeconds: c.pauseSeconds,
+      unknownSeconds: c.unknownSeconds,
       elapsedSeconds: c.elapsedSeconds,
       stoppedSeconds: c.stoppedSeconds,
       stoppedGpsSeconds: c.stoppedGpsSeconds,
@@ -80,7 +83,9 @@
       averageSpeed: c.averageSpeed,
       overallAverage: c.overallAverage,
       maxSpeed: c.maxSpeed,
+      p90Speed: c.p90Speed,
       p95Speed: c.p95Speed,
+      p99Speed: c.p99Speed,
       medianSpeed: c.medianSpeed,
       speedZones,
       elevation: {
@@ -146,12 +151,14 @@
     const cards = [
       card("Strecke", fmt(result.distanceM / 1000) + " km", result.acceptedSegments + " Bewegungsabschnitte"),
       card("Bewegungszeit", fmtTime(result.movingSeconds), "Nur gültige Fahrintervalle"),
-      card("Gesamtzeit", fmtTime(result.elapsedSeconds), "Aufzeichnungszeit abzüglich Pausen"),
-      card("Stand- / Lückenzeit", fmtTime(result.stoppedSeconds), "Nicht als Fahrzeit gewertet"),
+      card("Aufzeichnungsdauer", fmtTime(result.totalSeconds), "Einschließlich manueller Pausen"),
+      card("Manuelle Pausen", fmtTime(result.pauseSeconds), "Gespeicherte Pausendauer"),
+      card("Dauer ohne manuelle Pausen", fmtTime(result.elapsedSeconds), "Bezug für den Aktivitätsdurchschnitt"),
+      card("Stand- / Lückenzeit", result.unknownSeconds === null ? "–" : fmtTime(result.stoppedSeconds), result.unknownSeconds === null ? "Widersprüchliche Zeitangaben" : "GPS-Stillstand, GPS-Lücken und übrige Zeit ohne Bewegung"),
       card("Ø während der Fahrt", fmt(result.averageSpeed) + " km/h", "Distanz ÷ Bewegungszeit"),
-      card("Ø über Gesamtzeit", fmt(result.overallAverage) + " km/h", "Distanz ÷ Gesamtzeit"),
-      card("Max. gültiges Tempo", fmt(result.maxSpeed) + " km/h", "Ausreißer oberhalb 100 km/h ausgeschlossen"),
-      card("95. Perzentil", result.p95Speed === null ? "–" : fmt(result.p95Speed) + " km/h", "Robuster Vergleichswert des Tempos"),
+      card("Ø ohne manuelle Pausen", fmt(result.overallAverage) + " km/h", "Distanz ÷ Dauer ohne Pausen"),
+      card("Höchstes Intervalltempo", result.movingSeconds ? fmt(result.maxSpeed) + " km/h" : "–", "Größter akzeptierter Wert aus Position und Zeit"),
+      card("Tempo P90 / P95 / P99", result.p95Speed === null ? "–" : [result.p90Speed, result.p95Speed, result.p99Speed].map(v => fmt(v)).join(" / ") + " km/h", "Perzentile der akzeptierten Bewegungsintervalle"),
       card("Aufstieg / Abstieg", "+" + Math.round(e.gain) + " / −" + Math.round(e.loss) + " m", e.validCount + " gültige Höhenpunkte"),
       card("Höchster / tiefster Punkt", e.max === null ? "–" : Math.round(e.max) + " / " + Math.round(e.min) + " m", "Aus geglätteten GPS-Höhenwerten"),
       card("Höhenqualität", e.quality==="high"?"Hoch":e.quality==="medium"?"Mittel":e.quality==="low"?"Begrenzt":"Nicht bewertet",
@@ -224,7 +231,7 @@
       card("Bewegungszeit", fmtTime(total.moving), "Summe der erkannten Fahrintervalle") +
       card("Aufstieg / Abstieg", "+" + Math.round(total.gain) + " / −" + Math.round(total.loss) + " m", "Gefilterte GPS-Höhenwerte") +
       card("Ø Fahrtempo", total.moving > 0 ? fmt(total.distance / total.moving * 3.6) + " km/h" : "–", "Gesamtdistanz ÷ Bewegungszeit") +
-      card("Gesamtzeit", fmtTime(total.elapsed), "Pausen abgezogen") +
+      card("Dauer ohne manuelle Pausen", fmtTime(total.elapsed), "Pausen abgezogen") +
       '</div><section class="vx-pro-subpanel"><h4>Deine Archiv-Rekorde</h4><div class="vx-pro-record-grid">' + records +
       '</div></section><p class="vx-pro-note">Die Archivsumme wird aus allen gespeicherten Touren neu berechnet. Fehlende oder unplausible GPS-Abschnitte werden nicht als Strecke gezählt.</p>';
   }

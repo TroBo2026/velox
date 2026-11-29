@@ -71,4 +71,5 @@ dialog.vx-sheet::backdrop{background:rgba(3,8,14,.72);backdrop-filter:blur(2px);
 .ride-time-labels strong{color:var(--text);font-variant-numeric:tabular-nums}
 .ride-time-moving{background:#8ca8ff}
 .ride-time-standing{background:#e7bd75}
+.ride-time-gap{background:#b78b58}
 .ride-time-unknown{background:#8d9dab}
