@@ -23,6 +23,8 @@ jobs:
         run: |
           node --check app.js
           node --check analysis-pro.js
+          node --check diagnostics-core.js
+          node --check diagnostics-view.js
           node --check charts.js
           node --check elevation-core.js
           node --check ride-core.js
@@ -43,6 +45,8 @@ jobs:
         run: node tests/analysis-contract.test.js
       - name: Run versioned data engine tests
         run: node --test tests/data-engine.test.js
+      - name: Run diagnostics, replay and export tests
+        run: node --test tests/diagnostics.test.js
       - name: Run local year comparison tests
         run: node tests/wrapped.test.js
       - name: Run application smoke test

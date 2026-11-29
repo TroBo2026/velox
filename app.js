@@ -1,4 +1,4 @@
-/* VELOX 0.14.0 — local-first cycling tracker */
+/* VELOX 0.15.0 — local-first cycling tracker */
 (() => {
   "use strict";
   if(!window.VELOXCore||!window.VELOXCharts){
@@ -9,7 +9,7 @@
   const DB_NAME = "velox-local";
   const DB_VERSION = 1;
   const STORE = "rides";
-  const APP_VERSION = "0.14.0";
+  const APP_VERSION = "0.15.0";
   const Core = window.VELOXCore;
   const Charts = window.VELOXCharts;
   const $ = (id) => document.getElementById(id);
@@ -253,6 +253,7 @@
   /* ---------- Navigation, Karten ---------- */
   function setPage(page){
     if(currentPage==="wrapped"&&page!=="wrapped")window.VELOXYearView.leave();
+    if(currentPage==="diagnostics"&&page!=="diagnostics")window.VELOXDiagView.leave();
     currentPage=page;
     document.querySelectorAll(".page").forEach(el=>el.classList.toggle("active",el.id==="page-"+page));
     const navPage=page==="wrapped"?"settings":page;
@@ -931,7 +932,7 @@
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">ZEIT & AUFZEICHNUNG</span><h3>Bewegungs- und Standzeiten</h3><div class="ride-time-strip"><div><span>START</span><strong>'+startTime+' Uhr</strong></div><div><span>ENDE</span><strong>'+endTime+' Uhr</strong></div></div>'+(hasDuration?renderTimeDistribution(c):"")+'<div class="metric-grid detail-metrics">'+timeCards+'</div><p>Bewegungszeit wird aus akzeptierten GPS-Intervallen berechnet. Ein Stopp zählt ab 10 Sekunden Stillstand (unter 1,5 km/h oder laut GPS-Geschwindigkeit stehend); GPS-Lücken werden nicht als Stopp gewertet, sind aber in der Stand- und Lückenzeit enthalten. Die Erkennung ist eine GPS-Näherung.</p></div></section>'+
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">DATENQUELLEN & SENSORSTATUS</span><h3>Was wurde tatsächlich gemessen?</h3><div class="detail-source-list"><div><span>GPS-Positionen</span><strong>'+r.points.length+' gespeicherte Streckenpunkte</strong></div><div><span>GPS-Höhe</span><strong>'+c.elevationProfile.validCount+' verwertbare Höhenpunkte</strong></div><div><span>Barometer</span><strong>'+(c.elevationProfile.barometerCount?c.elevationProfile.barometerCount+" Höhenpunkte mit Barometerdaten":"Keine Barometerdaten")+'</strong></div><div><span>Kompass / Magnetometer</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Gyroskop / Beschleunigung</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Herzfrequenz / Leistung / Kadenz</span><strong>Keine Datenquelle vorhanden</strong></div></div><p>Das iPhone XR besitzt zusätzliche Sensorhardware. Safari/PWA kann sie jedoch nicht wie eine native iOS-App vollständig über Core Motion auslesen. VELOX zeigt daher nur Daten, die wirklich in dieser Tour gespeichert wurden.</p></div></section>'+
       (archived?'<section class="panel detail-section"><h3>Lokale Auswertung</h3><p>Aktive Berechnung: '+Core.versionOf(r)+'. '+sourceNote(r)+'</p>'+
-      '<button class="secondary-button" id="previewAnalysis">Neuberechnung vergleichen</button> '+
+      '<button class="secondary-button" id="openDiagnostics">Diagnosezentrum öffnen</button> <button class="secondary-button" id="previewAnalysis">Neuberechnung vergleichen</button> '+
       (r.analysisChange?'<button class="secondary-button" id="undoAnalysis">Letzte Übernahme rückgängig machen</button>':'')+
       '<div id="analysisPreview" aria-live="polite"></div></section>':'')+
       '<div class="tracking-actions"><button class="secondary-button" id="renameRide">Umbenennen</button><button class="secondary-button" id="exportGpx">GPX exportieren</button><button class="danger-outline" id="deleteRide">Aktivität löschen</button></div>';
@@ -943,6 +944,10 @@
     if(navigator.onLine&&!window.L)ensureLeaflet().then(restoreOnlineMaps);
     renderSplitChart(c,1000);
     $("rideSplitLength").addEventListener("change",event=>renderSplitChart(c,Number(event.target.value)));
+    if(archived)$("openDiagnostics").onclick=()=>{
+      setPage("diagnostics");
+      window.VELOXDiagView.open(r,downloadFile,()=>openDetail(r.id));
+    };
     if(archived)$("previewAnalysis").onclick=()=>previewAnalysis(r);
     if(archived&&r.analysisChange)$("undoAnalysis").onclick=()=>saveAnalysis(r,{analysisVersion:r.analysisChange.before.version,analysisChange:null});
     $("exportGpx").onclick=()=>exportGPX(r);
