@@ -72,3 +72,70 @@ test("10000-point preparation and deterministic seeks",()=>{
   for(let i=0;i<10000;i++)assert.equal(D.atTime(d,base+i*1000).row.i,i);
   console.log("Diagnostics, 10000 points: prepare",Math.round(elapsed),"ms; 10000 seeks",Math.round(performance.now()-from),"ms");
 });
+
+test("replay tests the cursor instant at both manual pause boundaries",()=>{
+  const r=ride([0,1,80,81],[0,5,400,405]);
+  for(const pause of [{start:base+63000,end:base+75000},{startedAt:base+63000,endedAt:base+75000}]){
+    const d=D.open({...r,pauseIntervals:[pause]});
+    assert.equal(D.atTime(d,base+62999.5).state,"unknown");
+    assert.equal(D.atTime(d,base+63000).state,"pause");
+    assert.equal(D.atTime(d,base+74999.5).state,"pause");
+    assert.equal(D.atTime(d,base+75000).state,"unknown");
+    assert.equal(d.rows[2].reason,"pause");
+    assert.equal(D.atTime(d,base+80000).state,"unknown");
+  }
+});
+
+test("revision 2 fixture reproduces the exported trial and its independent distance and time balances",()=>{
+  const sample=require("./fixtures/diagnostics-synthetic.json");
+  const d=D.open(sample.ride,sample.version,sample.parameters);
+  const exported=JSON.parse(D.exportFile(d,"json"));
+  // Different JavaScript engines may round intermediate trigonometric results differently.
+  const normalized=obj=>JSON.parse(JSON.stringify(obj,(_,v)=>typeof v==="number"?Number(v.toPrecision(13)):v));
+  assert.deepEqual(normalized(exported),normalized(sample));
+  const {rows,trackSegments,summary,stops,gaps,metrics,stats}=exported;
+  assert.equal(sample.revision,2);
+  assert.equal(stats.rejected,3);
+  assert.equal(stats.total,stats.anchors+stats.accepted+stats.rejected);
+  assert.deepEqual(trackSegments,[[0,1,3],[4,5],[7,8,9,10,11]]);
+  const distance=rows.reduce((sum,r)=>sum+(r.acceptedDistanceM??0),0);
+  assert.ok(Math.abs(distance-196)<1e-8 && Math.abs(summary.distanceM-distance)<1e-8);
+  assert.equal(stops[0].fromRow,3);
+  assert.equal(stops[0].toRow,4);
+  assert.deepEqual([gaps[0].fromRow,gaps[0].toRow,gaps[0].durationS],[6,7,45]);
+  assert.equal(rows[2].rawHeightState,"reported");
+  assert.equal(rows[2].reason,"duplicate");
+  assert.equal(rows[2].pointIndex,null);
+  assert.equal(rows[3].rawHeightState,"missing");
+  const t=metrics.time;
+  assert.deepEqual([t.totalSeconds,t.movingSeconds,t.stoppedGpsSeconds,t.gapSeconds,t.pauseSeconds,t.unknownSeconds],
+    [115,49,12,45,5,4]);
+  assert.equal(t.totalSeconds,t.movingSeconds+t.stoppedGpsSeconds+t.gapSeconds+t.pauseSeconds+t.unknownSeconds);
+  assert.equal(metrics.speed.zones.at(-1).max,null);
+  assert.ok(metrics.elevation.samples.length && metrics.terrain.gradeSeries.length);
+  assert.equal(metrics.kilometers[0].complete,false);
+});
+
+test("old and mixed-source exports retain the stored version, unavailable sources and unlocated pauses",()=>{
+  const old={points:[{lat:0,lon:0,t:base}],startedAt:base,endedAt:base+15000,pausedMs:4000};
+  const exported=JSON.parse(D.exportFile(D.open(old),"json"));
+  assert.deepEqual(exported.ride,old);
+  assert.equal(exported.activeVersion,Core.LEGACY);
+  assert.equal(exported.version,Core.CURRENT);
+  assert.equal(exported.metrics.time.unlocatedPauseSeconds,4);
+  assert.deepEqual(exported.trackSegments,[]);
+  assert.equal(exported.metrics.elevation.gain,null);
+  assert.equal(exported.metrics.speed.maxSpeed,null);
+  assert.equal(exported.rows[0].rawHeightState,"legacy-unknown");
+  const mixed=ride([1,2],[5,10]);
+  mixed.points.unshift(old.points[0]);
+  mixed.rawCapture.legacyPointCount=1;
+  mixed.rawCapture.observations[0].nativeSample={altitudeM:44,pressureKPa:100,timestamp:base+1000,accuracyM:1};
+  mixed.rawCapture.observations[0].gps.altitude="NaN";
+  const trial=JSON.parse(D.exportFile(D.open(mixed,Core.LEGACY),"json"));
+  assert.deepEqual(trial.ride,mixed);
+  assert.equal(trial.rows[1].heightM,null);
+  assert.equal(trial.rows[1].inputHeightM,44);
+  assert.equal(trial.rows[1].inputHeightSource,"barometer");
+  assert.equal(trial.metrics.quality,null);
+});

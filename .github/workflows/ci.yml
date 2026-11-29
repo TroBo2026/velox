@@ -47,6 +47,10 @@ jobs:
         run: node --test tests/data-engine.test.js
       - name: Run diagnostics, replay and export tests
         run: node --test tests/diagnostics.test.js
+      - name: Validate published diagnostics schema and example
+        run: |
+          python -m pip install jsonschema==4.25.1
+          python tests/validate-diagnostics-export.py
       - name: Run local year comparison tests
         run: node tests/wrapped.test.js
       - name: Run application smoke test

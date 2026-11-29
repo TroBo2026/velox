@@ -20,20 +20,6 @@
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
 
-  const GRADE_BANDS = [
-    { label: "Starke Abfahrt (< −6 %)", min: -35, max: -6 },
-    { label: "Leichte Abfahrt (−6 bis −2 %)", min: -6, max: -2 },
-    { label: "Flach (−2 bis +2 %)", min: -2, max: 2 },
-    { label: "Leichter Anstieg (+2 bis +6 %)", min: 2, max: 6 },
-    { label: "Steiler Anstieg (> +6 %)", min: 6, max: 35 }
-  ];
-  const SPEED_ZONES = [
-    { label: "0–10 km/h", min: 0, max: 10 },
-    { label: "10–20 km/h", min: 10, max: 20 },
-    { label: "20–30 km/h", min: 20, max: 30 },
-    { label: "Über 30 km/h", min: 30, max: Infinity }
-  ];
-
   function analyzeRide(ride, splitKm) {
     const Core = window.VELOXCore;
     if (!Core) throw new Error("Rechenkern (ride-core.js) nicht geladen.");
@@ -41,32 +27,12 @@
     const points = c.points;
     const e = c.elevationProfile;
 
-    const gradeBands = GRADE_BANDS.map((band) => ({ ...band, distance: 0 }));
-    c.gradeSeries.forEach((item) => {
-      const band = gradeBands.find((b) => item.grade >= b.min && (item.grade < b.max || (b.max === 35 && item.grade <= 35)));
-      if (band) band.distance += item.weightM;
-    });
-    const speedZones = SPEED_ZONES.map((zone) => ({ ...zone, seconds: 0 }));
-    c.intervals.forEach((it) => {
-      const zone = speedZones.find((z) => it.speedKmh >= z.min && it.speedKmh < z.max);
-      if (zone) zone.seconds += it.durationS;
-    });
-
+    const gradeBands = Core.gradeBands(c.gradeSeries);
+    const speedZones = c.speedZones;
     const splitLengthM = Math.max(500, (Number(splitKm) || 5) * 1000);
     const splits = Core.splits(c.intervals, splitLengthM);
 
-    const intervalCount = c.scan.intervalCount;
-    const acceptedIntervalCount = c.scan.acceptedIntervals;
-    const acceptedRatio = intervalCount ? acceptedIntervalCount / intervalCount : 0;
-    const accuracyValues = points.map((point) => point && point.accuracy).filter((value) => Number.isFinite(value) && value >= 0);
-    const goodAccuracyRatio = accuracyValues.length
-      ? accuracyValues.filter((value) => value <= 20).length / accuracyValues.length
-      : null;
-    const acceptedSegments = c.intervals.length;
-    let quality = "Nicht ausreichend";
-    if (acceptedRatio >= 0.8 && goodAccuracyRatio !== null && goodAccuracyRatio >= 0.7) quality = "Gut";
-    else if (acceptedRatio >= 0.6 && (goodAccuracyRatio === null || goodAccuracyRatio >= 0.4)) quality = "Mittel";
-    else if (acceptedSegments > 0) quality = "Eingeschränkt";
+    const {intervalCount,acceptedIntervalCount,acceptedRatio,goodAccuracyRatio,acceptedSegments,quality}=Core.intervalQuality(c);
 
     return {
       ride,

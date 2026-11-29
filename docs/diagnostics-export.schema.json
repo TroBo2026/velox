@@ -1,0 +1,390 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VELOX Diagnostics 1, revision 2",
+  "type": "object",
+  "properties": {
+    "format": {"const": "velox-diagnostics"},
+    "schema": {"const": 1},
+    "revision": {"const": 2},
+    "activeVersion": {"enum": ["web-2.0", "web-0.13.1"]},
+    "version": {"enum": ["web-2.0", "web-0.13.1"]},
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "maxGapSeconds": {"type": "number", "minimum": 1, "maximum": 180},
+        "maxHorizontalAccuracyM": {"type": "number", "minimum": 1, "maximum": 200}
+      },
+      "required": ["maxGapSeconds", "maxHorizontalAccuracyM"]
+    },
+    "ride": {"$ref": "#/$defs/ride"},
+    "rows": {"type": "array", "items": {"$ref": "#/$defs/row"}},
+    "stats": {"$ref": "#/$defs/stats"},
+    "stops": {"type": "array", "items": {"$ref": "#/$defs/stop"}},
+    "summary": {"$ref": "#/$defs/summary"},
+    "trackSegments": {
+      "type": "array",
+      "items": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2}
+    },
+    "gaps": {"type": "array", "items": {"$ref": "#/$defs/gap"}},
+    "metrics": {"$ref": "#/$defs/metrics"}
+  },
+  "required": ["format", "schema", "revision", "activeVersion", "version", "parameters", "ride", "rows", "stats", "stops", "summary", "trackSegments", "gaps", "metrics"],
+  "$defs": {
+    "sensorValue": {"anyOf": [{"type": ["number", "null"]}, {"enum": ["NaN", "Infinity", "-Infinity"]}]},
+    "nativeSample": {
+      "type": "object",
+      "properties": {
+        "timestamp": {"type": "number"},
+        "altitudeM": {"type": "number"},
+        "pressureKPa": {"type": "number"},
+        "accuracyM": {"type": "number", "exclusiveMinimum": 0}
+      },
+      "required": ["timestamp", "altitudeM", "pressureKPa", "accuracyM"]
+    },
+    "observation": {
+      "type": "object",
+      "properties": {
+        "sequence": {"type": "integer", "minimum": 0},
+        "state": {"const": "recording"},
+        "receivedAt": {"type": "number"},
+        "timestamp": {"$ref": "#/$defs/sensorValue"},
+        "gps": {
+          "type": "object",
+          "properties": {
+            "latitude": {"$ref": "#/$defs/sensorValue"},
+            "longitude": {"$ref": "#/$defs/sensorValue"},
+            "altitude": {"$ref": "#/$defs/sensorValue"},
+            "accuracy": {"$ref": "#/$defs/sensorValue"},
+            "altitudeAccuracy": {"$ref": "#/$defs/sensorValue"},
+            "speed": {"$ref": "#/$defs/sensorValue"},
+            "heading": {"$ref": "#/$defs/sensorValue"}
+          },
+          "required": ["latitude", "longitude", "altitude", "accuracy", "altitudeAccuracy", "speed", "heading"]
+        },
+        "nativeSample": {"anyOf": [{"$ref": "#/$defs/nativeSample"}, {"type": "null"}]}
+      },
+      "required": ["sequence", "state", "receivedAt", "timestamp", "gps", "nativeSample"]
+    },
+    "rawCapture": {
+      "type": "object",
+      "properties": {
+        "format": {"const": 1},
+        "legacyPointCount": {"type": "integer", "minimum": 0},
+        "observations": {"type": "array", "items": {"$ref": "#/$defs/observation"}}
+      },
+      "required": ["format", "legacyPointCount", "observations"]
+    },
+    "ride": {
+      "type": "object",
+      "properties": {
+        "points": {"type": "array", "items": {}},
+        "rawCapture": {"anyOf": [{"$ref": "#/$defs/rawCapture"}, {"type": "null"}]},
+        "analysisVersion": {"enum": ["web-2.0", "web-0.13.1"]},
+        "startedAt": {"type": ["number", "null"]},
+        "endedAt": {"type": ["number", "null"]},
+        "pausedMs": {"type": ["number", "null"]},
+        "pauseStarted": {"type": ["number", "null"]},
+        "pauseIntervals": {},
+        "pauses": {},
+        "analysisChange": {},
+        "analysisRevision": {"type": "integer", "minimum": 0}
+      },
+      "required": [],
+      "description": "Original stored JSON record, including additional application and historical data."
+    },
+    "row": {
+      "type": "object",
+      "properties": {
+        "i": {"type": "integer", "minimum": 0},
+        "pointIndex": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "source": {"enum": ["gps", "legacy"]},
+        "time": {"type": ["number", "null"]},
+        "receivedAt": {"type": ["number", "null"]},
+        "lat": {"type": ["number", "null"]},
+        "lon": {"type": ["number", "null"]},
+        "accuracyM": {"type": ["number", "null"]},
+        "verticalAccuracyM": {"type": ["number", "null"]},
+        "heading": {"type": ["number", "null"]},
+        "heightM": {"type": ["number", "null"]},
+        "rawKmh": {"type": ["number", "null"]},
+        "filteredHeightM": {"type": ["number", "null"]},
+        "deltaS": {"type": ["number", "null"]},
+        "stepM": {"type": ["number", "null"]},
+        "positionKmh": {"type": ["number", "null"]},
+        "filteredKmh": {"type": ["number", "null"]},
+        "inputHeightM": {"type": ["number", "null"]},
+        "inputHeightAccuracyM": {"type": ["number", "null"]},
+        "acceptedDistanceM": {"type": ["number", "null"]},
+        "acceptedDurationS": {"type": ["number", "null"]},
+        "gapS": {"type": ["number", "null"]},
+        "heightSource": {},
+        "inputHeightSource": {},
+        "heightStatus": {"type": ["string", "null"]},
+        "rawHeightState": {"enum": ["reported", "missing", "invalid", "legacy-unknown", null]},
+        "cumulativeM": {"type": "number"},
+        "stopId": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]},
+        "fromPoint": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "coverage": {"enum": [0, 1, 2]},
+        "status": {"enum": ["anchor", "rejected", "moving", "stopped"]},
+        "reason": {"type": "string"}
+      },
+      "required": ["i", "pointIndex", "source", "time", "receivedAt", "lat", "lon", "accuracyM", "verticalAccuracyM", "heading", "heightM", "rawKmh", "filteredHeightM", "deltaS", "stepM", "positionKmh", "filteredKmh", "inputHeightM", "inputHeightAccuracyM", "acceptedDistanceM", "acceptedDurationS", "gapS", "heightSource", "inputHeightSource", "heightStatus", "rawHeightState", "cumulativeM", "stopId", "fromPoint", "coverage", "status", "reason"]
+    },
+    "stats": {
+      "type": "object",
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "accepted": {"type": "integer", "minimum": 0},
+        "rejected": {"type": "integer", "minimum": 0},
+        "anchors": {"type": "integer", "minimum": 0},
+        "heights": {"type": "integer", "minimum": 0},
+        "speeds": {"type": "integer", "minimum": 0},
+        "gaps": {"type": "integer", "minimum": 0},
+        "gapSeconds": {"type": "number"},
+        "reasons": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "intervalBins": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 5, "maxItems": 5},
+        "intervalMin": {"type": ["number", "null"]},
+        "intervalMean": {"type": ["number", "null"]},
+        "intervalMax": {"type": ["number", "null"]},
+        "accuracyMean": {"type": ["number", "null"]},
+        "accuracyMedian": {"type": ["number", "null"]}
+      },
+      "required": ["total", "accepted", "rejected", "anchors", "heights", "speeds", "gaps", "gapSeconds", "reasons", "intervalBins", "intervalMin", "intervalMean", "intervalMax", "accuracyMean", "accuracyMedian"]
+    },
+    "stop": {
+      "type": "object",
+      "properties": {
+        "fromRow": {"type": "integer", "minimum": 0},
+        "toRow": {"type": "integer", "minimum": 0},
+        "startMs": {"type": "number"},
+        "endMs": {"type": "number"},
+        "durationS": {"type": "number"},
+        "fromIndex": {"type": "integer", "minimum": 0},
+        "toIndex": {"type": "integer", "minimum": 0}
+      },
+      "required": ["fromRow", "toRow", "startMs", "endMs", "durationS", "fromIndex", "toIndex"]
+    },
+    "gap": {
+      "type": "object",
+      "properties": {
+        "fromRow": {"type": "integer", "minimum": 0},
+        "toRow": {"type": "integer", "minimum": 0},
+        "startMs": {"type": "number"},
+        "endMs": {"type": "number"},
+        "durationS": {"type": "number"}
+      },
+      "required": ["fromRow", "toRow", "startMs", "endMs", "durationS"]
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "version": {"enum": ["web-2.0", "web-0.13.1"]},
+        "distanceM": {"type": "number"},
+        "movingSeconds": {"type": "number"},
+        "maxSpeed": {"type": ["number", "null"]},
+        "gain": {"type": ["number", "null"]},
+        "stops": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "rejected": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]}
+      },
+      "required": ["version", "distanceM", "movingSeconds", "maxSpeed", "gain", "stops", "rejected"]
+    },
+    "time": {
+      "type": "object",
+      "properties": {
+        "totalSeconds": {"type": "number"},
+        "elapsedSeconds": {"type": "number"},
+        "pauseSeconds": {"type": "number"},
+        "unlocatedPauseSeconds": {"type": "number"},
+        "movingSeconds": {"type": "number"},
+        "stoppedSeconds": {"type": "number"},
+        "stoppedGpsSeconds": {"type": "number"},
+        "gapSeconds": {"type": "number"},
+        "unknownSeconds": {"type": ["number", "null"]},
+        "movingRatio": {"type": ["number", "null"]}
+      },
+      "required": ["totalSeconds", "elapsedSeconds", "pauseSeconds", "unlocatedPauseSeconds", "movingSeconds", "stoppedSeconds", "stoppedGpsSeconds", "gapSeconds", "unknownSeconds", "movingRatio"]
+    },
+    "speed": {
+      "type": "object",
+      "properties": {
+        "medianSpeed": {"type": ["number", "null"]},
+        "p90Speed": {"type": ["number", "null"]},
+        "p95Speed": {"type": ["number", "null"]},
+        "p99Speed": {"type": ["number", "null"]},
+        "fastestKilometerSeconds": {"type": ["number", "null"]},
+        "averageSpeed": {"type": ["number", "null"]},
+        "overallAverage": {"type": ["number", "null"]},
+        "maxSpeed": {"type": ["number", "null"]},
+        "zones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {"type": "string"},
+              "min": {"type": "number"},
+              "max": {"type": ["number", "null"]},
+              "seconds": {"type": "number"}
+            },
+            "required": ["label", "min", "max", "seconds"]
+          }
+        }
+      },
+      "required": ["medianSpeed", "p90Speed", "p95Speed", "p99Speed", "fastestKilometerSeconds", "averageSpeed", "overallAverage", "maxSpeed", "zones"]
+    },
+    "heightSample": {
+      "type": "object",
+      "properties": {
+        "time": {"type": "number"},
+        "distanceM": {"type": "number"},
+        "elevationM": {"type": "number"},
+        "lat": {"type": "number"},
+        "lon": {"type": "number"},
+        "segment": {"type": "integer", "minimum": 0},
+        "source": {}
+      },
+      "required": ["time", "distanceM", "elevationM", "lat", "lon", "segment", "source"]
+    },
+    "elevation": {
+      "type": "object",
+      "properties": {
+        "samples": {"type": "array", "items": {"$ref": "#/$defs/heightSample"}},
+        "coveredM": {"type": "number"},
+        "distanceM": {"type": "number"},
+        "climbThresholdM": {"type": "number"},
+        "stepM": {"type": "number"},
+        "validCount": {"type": "integer", "minimum": 0},
+        "totalCount": {"type": "integer", "minimum": 0},
+        "missingAccuracyCount": {"type": "integer", "minimum": 0},
+        "spikesRejected": {"type": "integer", "minimum": 0},
+        "barometerCount": {"type": "integer", "minimum": 0},
+        "gain": {"type": ["number", "null"]},
+        "loss": {"type": ["number", "null"]},
+        "netElevationChange": {"type": ["number", "null"]},
+        "minimum": {"type": ["number", "null"]},
+        "maximum": {"type": ["number", "null"]},
+        "medianAccuracy": {"type": ["number", "null"]},
+        "elevationRange": {"type": ["number", "null"]},
+        "climbPerHour": {"type": ["number", "null"]},
+        "quality": {"enum": ["low", "medium", "high", "unrated"]}
+      },
+      "required": ["samples", "coveredM", "distanceM", "climbThresholdM", "stepM", "validCount", "totalCount", "missingAccuracyCount", "spikesRejected", "barometerCount", "gain", "loss", "netElevationChange", "minimum", "maximum", "medianAccuracy", "elevationRange", "climbPerHour", "quality"]
+    },
+    "gradeSample": {
+      "type": "object",
+      "properties": {
+        "distanceM": {"type": "number"},
+        "endM": {"type": "number"},
+        "weightM": {"type": "number"},
+        "grade": {"type": "number"},
+        "elevationM": {"type": "number"},
+        "time": {"type": "number"},
+        "segment": {"type": "integer", "minimum": 0}
+      },
+      "required": ["distanceM", "endM", "weightM", "grade", "elevationM", "time", "segment"]
+    },
+    "slopes": {
+      "type": "object",
+      "properties": {"uphill": {"type": "number"}, "flat": {"type": "number"}, "downhill": {"type": "number"}},
+      "required": ["uphill", "flat", "downhill"]
+    },
+    "terrain": {
+      "type": "object",
+      "properties": {
+        "gradeAverage": {"type": ["number", "null"]},
+        "gradeMin": {"type": ["number", "null"]},
+        "gradeMax": {"type": ["number", "null"]},
+        "gradeSeries": {"type": "array", "items": {"$ref": "#/$defs/gradeSample"}},
+        "gradeDistanceM": {"type": "number"},
+        "gradeTerrain": {"$ref": "#/$defs/slopes"},
+        "gradeDistribution": {"anyOf": [{"$ref": "#/$defs/slopes"}, {"type": "null"}]},
+        "gradeBands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {"type": "string"},
+              "min": {"type": "number"},
+              "max": {"type": "number"},
+              "distance": {"type": "number"}
+            },
+            "required": ["label", "min", "max", "distance"]
+          }
+        },
+        "longestClimb": {
+          "anyOf": [{"type": "object", "properties": {"segment": {"type": "integer", "minimum": 0}, "distanceM": {"type": "number"}, "gainM": {"type": "number"}, "maxGrade": {"type": "number"}, "startM": {"type": "number"}, "endM": {"type": "number"}, "averageGrade": {"type": "number"}}, "required": ["segment", "distanceM", "gainM", "maxGrade", "startM", "endM", "averageGrade"]}, {"type": "null"}]
+        }
+      },
+      "required": ["gradeAverage", "gradeMin", "gradeMax", "gradeSeries", "gradeDistanceM", "gradeTerrain", "gradeDistribution", "gradeBands", "longestClimb"]
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "time": {"$ref": "#/$defs/time"},
+        "speed": {"$ref": "#/$defs/speed"},
+        "elevation": {"$ref": "#/$defs/elevation"},
+        "terrain": {"$ref": "#/$defs/terrain"},
+        "geography": {
+          "type": "object",
+          "properties": {
+            "maxFromStartM": {"type": ["number", "null"]},
+            "straightDistanceM": {"type": ["number", "null"]},
+            "routeStraightness": {"type": ["number", "null"]}
+          },
+          "required": ["maxFromStartM", "straightDistanceM", "routeStraightness"]
+        },
+        "stopStatistics": {
+          "type": "object",
+          "properties": {
+            "count": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+            "longestSeconds": {"type": ["number", "null"]},
+            "totalSeconds": {"type": ["number", "null"]}
+          },
+          "required": ["count", "longestSeconds", "totalSeconds"]
+        },
+        "quality": {
+          "anyOf": [{"type": "object", "properties": {"counts": {"type": "object", "properties": {"anchor": {"type": "integer", "minimum": 0}, "stopped": {"type": "integer", "minimum": 0}, "moving": {"type": "integer", "minimum": 0}, "rejected": {"type": "integer", "minimum": 0}}, "required": ["anchor", "stopped", "moving", "rejected"]}, "reasons": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}, "total": {"type": "integer", "minimum": 0}, "usableFraction": {"type": ["number", "null"]}}, "required": ["counts", "reasons", "total", "usableFraction"]}, {"type": "null"}]
+        },
+        "intervalQuality": {
+          "type": "object",
+          "properties": {
+            "intervalCount": {"type": "integer", "minimum": 0},
+            "acceptedIntervalCount": {"type": "integer", "minimum": 0},
+            "acceptedSegments": {"type": "integer", "minimum": 0},
+            "acceptedRatio": {"type": "number"},
+            "goodAccuracyRatio": {"type": ["number", "null"]},
+            "quality": {"type": "string"}
+          },
+          "required": ["intervalCount", "acceptedIntervalCount", "acceptedSegments", "acceptedRatio", "goodAccuracyRatio", "quality"]
+        },
+        "intervalRejections": {
+          "type": "object",
+          "properties": {
+            "invalid": {"type": "integer", "minimum": 0},
+            "clock": {"type": "integer", "minimum": 0},
+            "gap": {"type": "integer", "minimum": 0},
+            "jump": {"type": "integer", "minimum": 0},
+            "speed": {"type": "integer", "minimum": 0},
+            "accuracy": {"type": "integer", "minimum": 0},
+            "pause": {"type": "integer", "minimum": 0}
+          },
+          "required": ["invalid", "clock", "gap", "jump", "speed", "accuracy", "pause"]
+        },
+        "kilometers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "number": {"type": "integer", "minimum": 1},
+              "complete": {"type": "boolean"},
+              "distanceM": {"type": "number"},
+              "movingSeconds": {"type": "number"},
+              "averageSpeed": {"type": "number"}
+            },
+            "required": ["number", "complete", "distanceM", "movingSeconds", "averageSpeed"]
+          }
+        }
+      },
+      "required": ["time", "speed", "elevation", "terrain", "geography", "stopStatistics", "quality", "intervalQuality", "intervalRejections", "kilometers"]
+    }
+  }
+}

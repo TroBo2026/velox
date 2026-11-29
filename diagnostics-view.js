@@ -169,7 +169,8 @@
     }
     function inspect(state){
       const p=row();$("index").value=p?p.i+1:"";$("time").value=time-model.start;
-      $("clock").textContent=fmt((time-model.start)/1000,"s")+" · "+(words[state]??state??"–");
+      const cursorLabel=p && !Number.isFinite(p.time)?"Punkt ohne Sensorzeit":fmt((time-model.start)/1000,"s");
+      $("clock").textContent=cursorLabel+" · "+(words[state]??state??"–");
       if($("source").open)showOriginal();
       $("chart-label").textContent=$("series").value==="histogram"?"Anzahl positiver Zeitabstände":$("series").value==="timeParts"?"Zeitanteile der gesamten Fahrt":p?"Punkt "+(p.i+1)+" · "+(chartValue(p.i)??"–"):"Keine Messpunkte";
       list("point",p?[["Quelle",p.source==="gps"?"GPS-Original":"Gespeicherter Altpunkt"],["Sensorzeit (UTC)",stamp(p.time)],
