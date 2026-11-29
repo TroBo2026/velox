@@ -37,8 +37,8 @@
   function analyzeRide(ride, splitKm) {
     const Core = window.VELOXCore;
     if (!Core) throw new Error("Rechenkern (ride-core.js) nicht geladen.");
-    const points = Array.isArray(ride.points) ? ride.points : [];
     const c = Core.analyze(ride);
+    const points = c.points;
     const e = c.elevationProfile;
 
     const gradeBands = GRADE_BANDS.map((band) => ({ ...band, distance: 0 }));

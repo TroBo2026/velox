@@ -22,13 +22,13 @@ const sb={document:doc,navigator:{onLine:false,geolocation:{watchPosition:(ok,er
  isSecureContext:true,scrollTo(){},addEventListener(){},console,setTimeout,clearTimeout,Date,Math,JSON,Number,String,Array,Object,Map,Set,Promise,Blob:class{},URL,Error,
  indexedDB:{open(){const req={};const db={objectStoreNames:{contains:()=>true},createObjectStore(){},close(){},
   transaction(){const tx={};const mk=fn=>{const r={};setTimeout(()=>{r.result=fn();r.onsuccess&&r.onsuccess()},0);return r};
-   tx.objectStore=()=>({getAll:()=>mk(()=>[...data.values()].map(v=>JSON.parse(JSON.stringify(v)))),put:v=>mk(()=>{data.set(v.id,JSON.parse(JSON.stringify(v)));return v.id}),add:v=>mk(()=>{if(data.has(v.id)){tx.error=new Error("ConstraintError");tx.onerror?.();return;}data.set(v.id,v)}),delete:id=>mk(()=>{data.delete(id)}),clear:()=>mk(()=>data.clear())});
+   tx.objectStore=()=>({get:id=>mk(()=>data.get(id)),getAll:()=>mk(()=>[...data.values()].map(v=>JSON.parse(JSON.stringify(v)))),put:v=>mk(()=>{data.set(v.id,JSON.parse(JSON.stringify(v)));return v.id}),add:v=>mk(()=>{if(data.has(v.id)){tx.error=new Error("ConstraintError");tx.onerror?.();return;}data.set(v.id,v)}),delete:id=>mk(()=>{data.delete(id)}),clear:()=>mk(()=>data.clear())});
    setTimeout(()=>tx.oncomplete&&tx.oncomplete(),8);return tx}};
   setTimeout(()=>{req.result=db;req.onsuccess&&req.onsuccess()},0);return req}},
  localStorage:{getItem:()=>null,setItem(){}}};
 sb.window=sb;sb.self=sb;sb.requestAnimationFrame=f=>setTimeout(f,0);
 const ctx=vm.createContext(sb);
-for(const f of["sensor-core.js","elevation-core.js","ride-core.js","charts.js","wrapped-core.js","wrapped-view.js","app.js","analysis-pro.js"])vm.runInContext(fs.readFileSync(R+f,"utf8"),ctx,{filename:f});
+for(const f of["gps-source.js","sensor-core.js","elevation-core.js","ride-core.js","charts.js","wrapped-core.js","wrapped-view.js","app.js","analysis-pro.js"])vm.runInContext(fs.readFileSync(R+f,"utf8"),ctx,{filename:f});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.log("  ✓",m)};
 (async()=>{
@@ -79,6 +79,8 @@ const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.l
  // Der GPS-Checkpoint wartet in der Schreibwarteschlange, während die Pause beginnt.
  const oldWatch=geoCbs.ok;
  const nextFix={timestamp:t+1000,coords:{latitude:LAT,longitude:13.7+(d+5)*M_LON,accuracy:5,altitude:215,altitudeAccuracy:6,speed:5}};
+ await oldWatch({timestamp:t,coords:{latitude:LAT,longitude:13.7+d*M_LON,altitude:null,heading:90}});
+ await oldWatch({timestamp:t+1,coords:{latitude:91,longitude:13.7,altitude:-10,speed:-1}});
  const checkpoint=oldWatch(nextFix);
  await els.pauseRide.listeners.click[0]();
  await checkpoint;
@@ -107,6 +109,8 @@ const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.l
  ok(data.size===5&&data.has("legacy-run"),"Neue Fahrradtour gespeichert; vorhandener Legacy-Datensatz bleibt erhalten ("+data.size+" in DB)");
  const saved=[...data.values()].find(r=>String(r.id).startsWith("ride-"));
  ok(saved&&saved.status==="completed"&&saved.activityType==="cycling"&&saved.name==="Fahrradtour"&&saved.points.length===121&&saved.points[5].speed===5,"Fahrradaktivität vollständig gespeichert, verspäteter Callback des alten GPS-Watchers verworfen");
+ ok(saved.rawCapture.observations.length===123&&saved.rawCapture.observations[120].gps.heading===90&&
+    saved.rawCapture.observations[121].gps.latitude===91,"Rohspur bewahrt auch Duplikat und ungültigen Fix");
  ok(els.rideDetail.innerHTML.includes("<h1>Fahrradtour</h1>"),"Speichern öffnet direkt die abgeschlossene Fahrt");
  const r=data.get("a"),pro=sb.VELOXProAnalysis.analyzeRide(r,5),core=sb.VELOXCore.analyze(r);
  const same=(a,b)=>Math.abs(a-b)<1e-6;
@@ -132,6 +136,15 @@ const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.l
  ok(els.rideDetail.innerHTML.includes("Kein zusammenhängender Kilometer"),"Fehlender voller Kilometer wird erklärt");
  ok(offlineSegmentCount()===3,"Detailkarte trennt GPS-Lücke und Positionssprung");
  ok(["0,06 km","00:01:06","14,4 km/h"].every(label=>els.rideDetail.innerHTML.includes(label)),"Testsicherung liefert die erwarteten drei Kennzahlen ohne optionale Sensorwerte");
+ const original=JSON.stringify(data.get("velox-demo-tempo"));
+ els.previewAnalysis.onclick();
+ ok(JSON.stringify(data.get("velox-demo-tempo"))===original&&els.analysisPreview.innerHTML.includes("web-2.0"),"Vorschau verändert die Altfahrt nicht");
+ await els.applyAnalysis.onclick();
+ const applied=data.get("velox-demo-tempo");
+ ok(applied.analysisVersion==="web-2.0"&&applied.analysisChange.before.version==="web-0.13.1","Übernahme speichert Version und Vergleich");
+ await els.undoAnalysis.onclick();
+ const undone=data.get(applied.id);
+ ok(undone.analysisVersion==="web-0.13.1"&&!undone.analysisChange&&JSON.stringify(undone.points)===JSON.stringify(JSON.parse(original).points),"Rückkehr zur alten Auswertung erhält Punkte und ID");
  await els["ride:velox-demo-legacy:allRides"].listeners.click[0]();
  ok(["Strecke","Fahrtdauer","Ø in Bewegung","Aufstieg"].every(label=>els.rideDetail.innerHTML.includes(label+"</span><strong>–</strong>")),"Ältere Tour mit Einzelpunkt zeigt fehlende Werte");
  ok(els.speedChart.innerHTML.includes("Nicht genügend")&&els.detailMap.innerHTML.includes("Keine zusammenhängenden"),"Karte und Tempo behandeln fehlende Messintervalle");

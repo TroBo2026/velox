@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0 – Lokale Data Engine
+
+Neue GPS-Aufzeichnungen bewahren jede Beobachtung samt Sensorzeit, Empfangszeit, Richtung, gemeldeter Genauigkeit und optionalem Barometer-Beleg. Bestehende Aktivitäten behalten die Berechnung aus 0.13.1. In der Fahrtansicht kann man web-2.0 lokal vergleichen, übernehmen und zur vorherigen Auswertung zurückkehren. Jahres- und Wochenstatistik berücksichtigen die gewählte Version.
+
 ## 0.13.1 – Messqualität im Web-Rechenkern
 
 - Gleitender Kilometer mit exakter Distanz und interpolierten Randzeiten. GPS-Unterbrechungen und Stillstand begrenzen die Suche.

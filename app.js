@@ -1,4 +1,4 @@
-/* VELOX 0.13.1 — local-first cycling tracker */
+/* VELOX 0.14.0 — local-first cycling tracker */
 (() => {
   "use strict";
   if(!window.VELOXCore||!window.VELOXCharts){
@@ -9,7 +9,7 @@
   const DB_NAME = "velox-local";
   const DB_VERSION = 1;
   const STORE = "rides";
-  const APP_VERSION = "0.13.1";
+  const APP_VERSION = "0.14.0";
   const Core = window.VELOXCore;
   const Charts = window.VELOXCharts;
   const $ = (id) => document.getElementById(id);
@@ -112,6 +112,26 @@
       tx.onabort=()=>fail(tx.error||new Error("IndexedDB-Transaktion abgebrochen."));
     });
   }
+  // Compare and write in a single transaction. A stale tab cannot resurrect a
+  // deleted ride or replace an edit made after the preview was opened.
+  function editArchivedRide(expected, changes) {
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(STORE,"readwrite"), store=tx.objectStore(STORE);
+      let conflict=false;
+      const read=store.get(expected.id);
+      read.onsuccess=()=>{
+        if(!read.result || JSON.stringify(read.result)!==JSON.stringify(expected)){
+          conflict=true;
+          tx.abort();
+          return;
+        }
+        store.put({...read.result,...changes});
+      };
+      tx.oncomplete=resolve;
+      tx.onabort=()=>reject(new Error(conflict?"Die Fahrt wurde zwischenzeitlich geändert oder gelöscht.":"Änderung konnte nicht gespeichert werden."));
+      tx.onerror=()=>reject(tx.error);
+    });
+  }
   function dbAddMany(records){
     return new Promise((resolve,reject)=>{
       if(!records.length){resolve();return;}
@@ -153,7 +173,7 @@
   }
   function calcRide(ride){
     if(ride===activeRide)return computeRide(ride);
-    const key=[ride.points?.length,ride.endedAt,ride.pausedMs,ride.status].join("|"),hit=calcCache.get(ride.id);
+    const key=[Core.versionOf(ride),ride.analysisRevision,ride.points?.length,ride.endedAt,ride.pausedMs,ride.status].join("|"),hit=calcCache.get(ride.id);
     if(hit&&hit.key===key)return hit.value;
     const value=computeRide(ride);
     if(calcCache.size>400)calcCache.clear();
@@ -614,7 +634,7 @@
     if(!window.isSecureContext){showToast("GPS benötigt eine sichere HTTPS-Verbindung.");return;}
     if(activeRide){setPage("track");return;}
     const activityType="cycling";
-    activeRide={id:"ride-"+Date.now(),activityType,name:"Fahrradtour",startedAt:Date.now(),endedAt:null,pausedMs:0,pauseIntervals:[],points:[],status:"recording"};
+    activeRide={id:"ride-"+Date.now(),activityType,name:"Fahrradtour",startedAt:Date.now(),endedAt:null,pausedMs:0,pauseIntervals:[],points:[],rawCapture:{format:1,legacyPointCount:0,observations:[]},analysisVersion:Core.CURRENT,status:"recording"};
     liveMetricsCache=null;liveMetricsRideId=null;liveDirty=false;pointsSincePersist=0;lastPersistAt=Date.now();dopplerSeen=false;
     syncTrackStartButton();
     try{await dbRequest("readwrite","put",activeRide);}catch(e){activeRide=null;syncTrackStartButton();showToast("Lokale Speicherung nicht verfügbar.");return;}
@@ -632,18 +652,27 @@
   }
   async function onPosition(pos,generation){
     if(!activeRide||activeRide.status!=="recording")return;
-    const c=pos.coords,timestamp=Number.isFinite(pos.timestamp)&&pos.timestamp>0?pos.timestamp:Date.now();
-    if(!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude)||c.latitude < -90||c.latitude > 90||c.longitude < -180||c.longitude > 180)return;
-    const prev=activeRide.points[activeRide.points.length-1];
-    // Aufzeichnung bewahrt echte Fixes; Qualitäts- und Tempofilter gehören in die Analyse.
-    if(prev&&timestamp<=prev.t)return;
-    const sensor=window.VELOXSensors?window.VELOXSensors.fuseAltitude(c.altitude,c.altitudeAccuracy,timestamp):{altitudeM:Number.isFinite(c.altitude)?c.altitude:null,accuracyM:Number.isFinite(c.altitudeAccuracy)?c.altitudeAccuracy:null,source:"gps"};
-    const point={lat:c.latitude,lon:c.longitude,t:timestamp,alt:sensor.altitudeM,altAccuracy:sensor.accuracyM,altSource:sensor.source,pressureKPa:sensor.pressureKPa,accuracy:Number.isFinite(c.accuracy)?c.accuracy:null,speed:Number.isFinite(c.speed)&&c.speed>=0?c.speed:null};
-    activeRide.points.push(point);
-    if(point.speed!==null&&point.speed>=1)dopplerSeen=true;
+    const c=pos.coords, receivedAt=Date.now();
+    const timestamp=Number.isFinite(pos.timestamp)&&pos.timestamp>0?pos.timestamp:receivedAt;
+    const native=window.VELOXSensors?.getFreshNativeSample(timestamp);
+    // An unfinished v1 ride may resume after the app update.
+    const raw=activeRide.rawCapture??={format:1,legacyPointCount:activeRide.points.length,observations:[]};
+    const observation=window.VELOXSource.capture(pos,raw.observations.length,receivedAt,native);
+    raw.observations.push(observation);
+    const point=window.VELOXSource.project(observation);
+    // Keep the historical point representation for older readers and GPX.
+    point.t=timestamp;
+    point.speed=Number.isFinite(point.speed)&&point.speed>=0?point.speed:null;
+    point.accuracy=Number.isFinite(point.accuracy)?point.accuracy:null;
+    const prev=activeRide.points.at(-1);
+    const retained=Core.validPoint(point)&&(!prev||timestamp>prev.t);
+    if(retained){
+      activeRide.points.push(point);
+      if(point.speed!==null&&point.speed>=1)dopplerSeen=true;
+    }
     liveDirty=true;pointsSincePersist++;
     // Häufige, gebündelte Checkpoints begrenzen den möglichen Datenverlust bei iOS-Safari-Unterbrechungen.
-    if(activeRide.points.length===1||pointsSincePersist>=3||Date.now()-lastPersistAt>=3000){
+    if(raw.observations.length===1||pointsSincePersist>=3||Date.now()-lastPersistAt>=3000){
       pointsSincePersist=0;lastPersistAt=Date.now();
       try{await persistActiveRide();}catch(error){
         console.error("GPS-Punkte konnten nicht dauerhaft gespeichert werden:",error);
@@ -651,7 +680,7 @@
         showToast("Lokales Speichern fehlgeschlagen.");return;
       }
     }
-    if(generation!==watchGeneration)return;
+    if(generation!==watchGeneration||!retained)return;
     $("trackingStatus").textContent="Aufzeichnung läuft";$("trackingDot").style.background="var(--teal)";
     $("gpsAccuracy").textContent=Number.isFinite(c.accuracy)?"GPS ±"+Math.round(c.accuracy)+" m":"GPS-Genauigkeit nicht gemeldet";
     updateSensorStatus(point);drawLive(activeRide.points);updateLive(false);
@@ -673,7 +702,7 @@
     const b=points[points.length-1];
     if(dopplerSeen&&Number.isFinite(b.speed)&&Date.now()-b.t<10000)return b.speed*3.6;   // Doppler-Geschwindigkeit des iPhones ist genauer als Positionsdifferenzen
     if(points.length<2)return 0;
-    const cls=Core.classify(points[points.length-2],b,dopplerSeen);
+    const cls=Core.classify(points[points.length-2],b,dopplerSeen,Core.versionOf(activeRide));
     return cls.kind==="moving"?cls.speedKmh:0;
   }
   function updateLive(force=false){
@@ -848,6 +877,7 @@
   async function openDetail(id){
     const r=(await allRides()).find(x=>x.id===id);if(!r)return;
     lastDetailRide=r;
+    const archived=r.status!=="recording"&&r.status!=="paused"&&r.id!==activeRide?.id;
     const c=calcRide(r),stops=c.stops,date=new Date(r.startedAt).toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",year:"numeric"}),startTime=new Date(r.startedAt).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}),endTime=Number.isFinite(r.endedAt)?new Date(r.endedAt).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"–",weather=r.weather||null;
     selectedSpeedRow=null;
     detailSegments=analyzedRouteSegments(c);
@@ -899,7 +929,11 @@
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">GELÄNDE</span><h3>Steigungsprofil</h3><div class="chart-box" id="gradeChart"></div><div class="metric-grid detail-metrics">'+elevationCards+'</div>'+renderRideBreakdowns(c)+'</div></section>'+
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">ROUTE</span><h3>Entfernung und Streckenform</h3><div class="metric-grid detail-metrics">'+routeCards+'</div><p>Geradlinigkeit wird nur angezeigt, wenn die Route ohne GPS-Lücken aufgezeichnet wurde. Bei einer Rundtour liegt sie naturgemäß nahe 0 %.</p></div></section>'+
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">ZEIT & AUFZEICHNUNG</span><h3>Bewegungs- und Standzeiten</h3><div class="ride-time-strip"><div><span>START</span><strong>'+startTime+' Uhr</strong></div><div><span>ENDE</span><strong>'+endTime+' Uhr</strong></div></div>'+(hasDuration?renderTimeDistribution(c):"")+'<div class="metric-grid detail-metrics">'+timeCards+'</div><p>Bewegungszeit wird aus akzeptierten GPS-Intervallen berechnet. Ein Stopp zählt ab 10 Sekunden Stillstand (unter 1,5 km/h oder laut GPS-Geschwindigkeit stehend); GPS-Lücken werden nicht als Stopp gewertet, sind aber in der Stand- und Lückenzeit enthalten. Die Erkennung ist eine GPS-Näherung.</p></div></section>'+
-      '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">DATENQUELLEN & SENSORSTATUS</span><h3>Was wurde tatsächlich gemessen?</h3><div class="detail-source-list"><div><span>GPS-Positionen</span><strong>'+c.points.length+' gespeicherte Punkte</strong></div><div><span>GPS-Höhe</span><strong>'+c.elevationProfile.validCount+' verwertbare Höhenpunkte</strong></div><div><span>Barometer</span><strong>'+(c.elevationProfile.barometerCount?c.elevationProfile.barometerCount+" Höhenpunkte mit Barometerdaten":"Keine Barometerdaten")+'</strong></div><div><span>Kompass / Magnetometer</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Gyroskop / Beschleunigung</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Herzfrequenz / Leistung / Kadenz</span><strong>Keine Datenquelle vorhanden</strong></div></div><p>Das iPhone XR besitzt zusätzliche Sensorhardware. Safari/PWA kann sie jedoch nicht wie eine native iOS-App vollständig über Core Motion auslesen. VELOX zeigt daher nur Daten, die wirklich in dieser Tour gespeichert wurden.</p></div></section>'+
+      '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">DATENQUELLEN & SENSORSTATUS</span><h3>Was wurde tatsächlich gemessen?</h3><div class="detail-source-list"><div><span>GPS-Positionen</span><strong>'+r.points.length+' gespeicherte Streckenpunkte</strong></div><div><span>GPS-Höhe</span><strong>'+c.elevationProfile.validCount+' verwertbare Höhenpunkte</strong></div><div><span>Barometer</span><strong>'+(c.elevationProfile.barometerCount?c.elevationProfile.barometerCount+" Höhenpunkte mit Barometerdaten":"Keine Barometerdaten")+'</strong></div><div><span>Kompass / Magnetometer</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Gyroskop / Beschleunigung</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Herzfrequenz / Leistung / Kadenz</span><strong>Keine Datenquelle vorhanden</strong></div></div><p>Das iPhone XR besitzt zusätzliche Sensorhardware. Safari/PWA kann sie jedoch nicht wie eine native iOS-App vollständig über Core Motion auslesen. VELOX zeigt daher nur Daten, die wirklich in dieser Tour gespeichert wurden.</p></div></section>'+
+      (archived?'<section class="panel detail-section"><h3>Lokale Auswertung</h3><p>Aktive Berechnung: '+Core.versionOf(r)+'. '+sourceNote(r)+'</p>'+
+      '<button class="secondary-button" id="previewAnalysis">Neuberechnung vergleichen</button> '+
+      (r.analysisChange?'<button class="secondary-button" id="undoAnalysis">Letzte Übernahme rückgängig machen</button>':'')+
+      '<div id="analysisPreview" aria-live="polite"></div></section>':'')+
       '<div class="tracking-actions"><button class="secondary-button" id="renameRide">Umbenennen</button><button class="secondary-button" id="exportGpx">GPX exportieren</button><button class="danger-outline" id="deleteRide">Aktivität löschen</button></div>';
     setPage("detail");
     drawDetailMap();
@@ -909,18 +943,51 @@
     if(navigator.onLine&&!window.L)ensureLeaflet().then(restoreOnlineMaps);
     renderSplitChart(c,1000);
     $("rideSplitLength").addEventListener("change",event=>renderSplitChart(c,Number(event.target.value)));
+    if(archived)$("previewAnalysis").onclick=()=>previewAnalysis(r);
+    if(archived&&r.analysisChange)$("undoAnalysis").onclick=()=>saveAnalysis(r,{analysisVersion:r.analysisChange.before.version,analysisChange:null});
     $("exportGpx").onclick=()=>exportGPX(r);
     $("renameRide").onclick=async()=>{
       const result=await openSheet({title:"Fahrradtour umbenennen",body:'<label class="vx-field">Name<input name="name" type="text" maxlength="80" required value="'+escapeHtml(r.name||"Fahrradtour")+'"></label>',actions:[{id:"save",label:"Speichern",primary:true},{id:"cancel",label:"Abbrechen",skip:true}]});
       const name=String(result.values.name||"").trim().slice(0,80);
       if(result.action!=="save"||!name)return;
-      try{await dbRequest("readwrite","put",{...r,name});calcCache.clear();showToast("Name gespeichert.");await openDetail(id);}catch(error){console.error(error);showToast("Umbenennen fehlgeschlagen.");}
+      try{await editArchivedRide(r,{name});calcCache.clear();showToast("Name gespeichert.");await openDetail(id);}catch(error){console.error(error);showToast("Umbenennen fehlgeschlagen.");}
     };
     $("deleteRide").onclick=async()=>{
       const result=await openSheet({title:"Aktivität löschen?",body:'<p>Diese Aktivität wird dauerhaft von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.</p>',actions:[{id:"delete",label:"Endgültig löschen",primary:true},{id:"cancel",label:"Abbrechen",skip:true}]});
       if(result.action!=="delete")return;
       await dbRequest("readwrite","delete",r.id);calcCache.clear();showToast("Aktivität gelöscht.");setPage("rides");
     };
+  }
+  function sourceNote(ride){
+    const raw=ride.rawCapture;
+    if(!raw)return "Ältere Fahrt: Nur gespeicherte Streckenpunkte sind verfügbar.";
+    return raw.observations.length+" GPS-Beobachtungen im Original."+
+      (raw.legacyPointCount?" Für "+raw.legacyPointCount+" ältere Punkte fehlen ursprüngliche Beobachtungen.":"");
+  }
+  async function saveAnalysis(ride,changes){
+    try{
+      await editArchivedRide(ride,{...changes,analysisRevision:(ride.analysisRevision||0)+1});
+      calcCache.clear();
+      await refresh();
+      await openDetail(ride.id);
+    }catch(error){showToast(error.message||"Speichern fehlgeschlagen.");}
+  }
+  function previewAnalysis(ride){
+    const before=Core.summary(Core.analyze(ride));
+    const after=Core.summary(Core.analyze(ride,{version:Core.CURRENT}));
+    const rows=[
+      ["Distanz",v=>fmt(v.distanceM,1)+" m"],
+      ["Bewegungszeit",v=>fmtTime(v.movingSeconds)],
+      ["Höchstes Intervalltempo",v=>v.maxSpeed===null?"–":fmt(v.maxSpeed)+" km/h"],
+      ["Stopps",v=>v.stops??"–"],
+      ["Höhengewinn",v=>v.gain===null?"–":fmt(v.gain,0)+" m"]
+    ];
+    const changed=before.version!==after.version;
+    $("analysisPreview").innerHTML='<table><caption>Vorschau auf diesem Gerät</caption><thead><tr><th>Messwert</th><th>Aktiv · '+before.version+'</th><th>Vorschau · '+after.version+'</th></tr></thead><tbody>'+
+      rows.map(([label,format])=>'<tr><th>'+label+'</th><td>'+format(before)+'</td><td>'+format(after)+'</td></tr>').join("")+
+      '</tbody></table><p>'+after.rejected+' verworfene Beobachtungen. '+sourceNote(ride)+'</p>'+
+      (changed?'<button class="primary-button" id="applyAnalysis">Diese Auswertung übernehmen</button>':'<p>Die aktuelle Version ist bereits aktiv.</p>');
+    if(changed)$("applyAnalysis").onclick=()=>saveAnalysis(ride,{analysisVersion:after.version,analysisChange:{before,after}});
   }
   const nearRow=(rows,x,tolerance)=>{
     if(!rows.length)return null;
@@ -971,23 +1038,9 @@
       ariaLabel:"Steigungsprofil, durchschnittlich "+fmt(c.gradeAverage)+" Prozent."
     });
   }
-  function speedRowsOf(c){
-    const runs=new Map();let distance=0;
-    c.intervals.forEach(it=>{
-      distance+=it.distanceM;
-      if(!runs.has(it.run))runs.set(it.run,[]);
-      runs.get(it.run).push({x:distance,speed:it.speedKmh,run:it.run,lat:it.to.lat,lon:it.to.lon});
-    });
-    const out=[];
-    runs.forEach(list=>list.forEach((s,i)=>{
-      const w=list.slice(Math.max(0,i-2),Math.min(list.length,i+3)).map(v=>v.speed).sort((a,b)=>a-b);
-      out.push({x:s.x,y:w[Math.floor(w.length/2)],segment:s.run,lat:s.lat,lon:s.lon});
-    }));
-    return out.sort((a,b)=>a.x-b.x);
-  }
   function renderSpeedProfile(c){
     const box=$("speedChart");if(!box)return;
-    const rows=speedRowsOf(c);
+    const rows=Core.speedProfile(c);
     if(!rows.length){box.innerHTML='<div class="empty-state">Nicht genügend verlässliche GPS-Punkte für ein Geschwindigkeitsprofil vorhanden.</div>';return;}
     const sorted=rows.map(r=>r.y).sort((x,y)=>x-y),lo=sorted[Math.floor((sorted.length-1)*.1)]||0,hi=sorted[Math.floor((sorted.length-1)*.9)]||1;
     const color=v=>{const t=hi>lo?Math.max(0,Math.min(1,(v-lo)/(hi-lo))):.5;return "hsl("+(8+214*t).toFixed(0)+" 72% 62%)";};
@@ -1053,7 +1106,7 @@
     const optionalFinite=value=>value===undefined||value===null||Number.isFinite(value);
     return ride&&typeof ride==="object"&&ride.id!==undefined&&ride.id!==null&&String(ride.id).trim()!==""&&
       Number.isFinite(ride.startedAt)&&optionalFinite(ride.endedAt)&&optionalFinite(ride.pausedMs)&&optionalFinite(ride.pauseStarted)&&
-      Array.isArray(ride.points)&&ride.points.every(point=>point&&Number.isFinite(point.lat)&&point.lat>=-90&&point.lat<=90&&
+      Core.validMetadata(ride)&&Array.isArray(ride.points)&&ride.points.every(point=>point&&Number.isFinite(point.lat)&&point.lat>=-90&&point.lat<=90&&
         Number.isFinite(point.lon)&&point.lon>=-180&&point.lon<=180&&Number.isFinite(point.t)&&
         ["alt","altAccuracy","pressureKPa","accuracy","speed"].every(key=>optionalFinite(point[key])));
   }
