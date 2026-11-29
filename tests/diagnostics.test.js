@@ -26,7 +26,8 @@ test("raw index, duplicates, fixtures, speed and altitude have traceable origins
   assert.equal(d.stats.accuracyMedian,10);
   assert.equal(d.rows.at(-1).cumulativeM,d.analysis.distanceM);
   assert.equal(D.open(fixtures[1]).rows[0].source,"legacy");
-  assert.equal(D.open({points:[]}).stats.intervalMean,null);
+  assert.equal(D.open({}).stats.intervalMean,null);
+  assert.equal(D.open({points:[null]}).rows[0].status,"rejected");
 });
 test("lab compares identical inputs and confines parameters to one run",()=>{
   const r=ride([0,1,11,12],[0,5,55,60]),before=JSON.stringify(r);

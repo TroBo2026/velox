@@ -10,8 +10,9 @@
   const value=v=>finite(v)?v:null;
 
   function open(ride,version=Core.CURRENT,parameters=defaults){
-    const raw=ride.rawCapture, prefix=raw?raw.legacyPointCount:ride.points.length;
-    const inputs=raw?ride.points.slice(0,prefix).concat(raw.observations.map(Source.project)):ride.points;
+    const stored=Array.isArray(ride.points)?ride.points:[];
+    const raw=ride.rawCapture, prefix=raw?raw.legacyPointCount:stored.length;
+    const inputs=raw?stored.slice(0,prefix).concat(raw.observations.map(Source.project)):stored;
     const stopEvents=[], heights=[];
     const analysis=Core.experiment({...ride,points:inputs},version,parameters,{
       stopEvents,onSmoothed:(index,m)=>{heights[index]=m;}
@@ -23,7 +24,8 @@
       for(let j=event.fromIndex+1;j<=event.toIndex;j++) stopIds[j]=i+1;
     });
     let cumulativeM=0;
-    const rows=inputs.map((p,i)=>{
+    const rows=inputs.map((input,i)=>{
+      const p=input??{};
       const d=analysis.decisions?.[i], j=d?d.pointIndex:i;
       const interval=analysis.scan.cls[j], moving=byPoint.get(j), previous=inputs[i-1];
       const gps=i>=prefix?raw.observations[i-prefix]:null;
