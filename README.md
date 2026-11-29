@@ -7,11 +7,11 @@
 
 VELOX ist ein local-first Fahrrad-Tracker. Die Produktvision steht in [`docs/PRODUCT_VISION.md`](docs/PRODUCT_VISION.md). Dieses Repository enthält einen testbaren **Web-App-Prototyp (PWA) für iPhone und iPad** sowie ein vorbereitetes **natives SwiftUI-Projekt** (`ios/`).
 
-**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0140) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
+**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0150) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
 
 ---
 
-## Aktueller Stand – Version 0.14.0
+## Aktueller Stand – Version 0.15.0
 
 ### Aufzeichnung
 - GPS-Aufzeichnung mit Pause, Fortsetzen und Tourabschluss; Start auf der Startseite oder direkt auf der Track-Seite. Eine laufende Tour kann nicht versehentlich ein zweites Mal gestartet werden.
@@ -43,6 +43,14 @@ VELOX ist ein local-first Fahrrad-Tracker. Die Produktvision steht in [`docs/PRO
 In der Detailansicht einer abgeschlossenen Fahrt öffnet **Neuberechnung vergleichen** eine Vorschau mit Distanz, Bewegungszeit, Intervallspitze, Stopps und Höhengewinn. **Diese Auswertung übernehmen** aktiviert die neue Version für die Fahrt. **Letzte Übernahme rückgängig machen** stellt die vorige Berechnung auch nach einem Neustart wieder her. Wer nur die Vorschau öffnet, verändert die Fahrt nicht.
 
 Neue Aufnahmen verwenden web-2.0 und speichern die Browserbeobachtungen zusätzlich zu den bisherigen Streckenpunkten. Bei Altaktivitäten zeigt die App, welche Datengrundlage verfügbar ist. JSON-Sicherungen enthalten genaue private Positionen einschließlich verworfener Beobachtungen. Sicherungen lokal aufbewahren und nur bewusst weitergeben.
+
+### Diagnosezentrum, Labor und Replay
+
+In einer abgeschlossenen Fahrt unter **Lokale Auswertung → Diagnosezentrum öffnen** wechseln. Eine Punktnummer, ein Tipp auf die Karte oder ein Diagramm wählt dieselbe Beobachtung in allen Ansichten. Unter dem Inspektor lässt sich der genaue Quelleintrag aufklappen. Die Karte zeichnet die Koordinaten lokal. Sie funktioniert auch offline.
+
+Die Zeitachse folgt der aufgezeichneten Zeit einschließlich Unterbrechungen. Zwischen Fixes bleibt die letzte Beobachtung sichtbar. Für einen Vergleich im Algorithmuslabor Version, maximale Zeitlücke und zulässige Positionsungenauigkeit wählen und **Versuch berechnen** drücken. Der Versuch gilt für die geöffnete Diagnose. Die reguläre Übernahme einer Rechenversion erfolgt separat im Tourdetail.
+
+JSON enthält die genaue Fahrt einschließlich verworfener Positionen. CSV dient der tabellarischen Punktanalyse. GPX enthält die zusammenhängenden gewerteten Bewegungsabschnitte. Alle drei Downloads werden lokal erzeugt. Das Format ist im [Rechenvertrag](docs/ANALYSIS_SPEC.md#10-diagnostics-replay-und-export-ab-web-0150) beschrieben.
 
 ### Daten und Export
 - GPX-Export einzelner Touren; GPS-Lücken werden als getrennte GPX-Tracksegmente exportiert.
@@ -123,7 +131,7 @@ Empfohlene Cloudflare-Pages-Einstellungen:
 
 Nach erfolgreichem Deployment die HTTPS-Adresse auf dem iPhone in Safari öffnen und den Standortzugriff erlauben. Optional über Safari → Teilen → Zum Home-Bildschirm hinzufügen.
 
-**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v48`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
+**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v49`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
 
 ## Entwicklung und Tests
 
@@ -188,6 +196,8 @@ Die zentrale Roadmap führt die Phasen 0–7, bestehende Funktionen, offene Aufg
 ---
 
 ## Versionsverlauf
+
+**0.15.0** – Lokales Diagnosezentrum mit interaktiver Streckenkarte, Messverläufen, Algorithmuslabor, Replay und Export.
 
 **0.14.0** – Versionierte Data Engine, Rohbeobachtungen, lokale Vorschau, Übernahme und Rücknahme.
 
