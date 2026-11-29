@@ -79,7 +79,7 @@
     let rideCount=0, missing=0, measured=0, totalM=0, longestM=0, longestName="";
     let previousTracks=0, newM=0, uncertainM=0;
     for(const ride of archive){
-      const scan=Core.scan(Array.isArray(ride.points)?ride.points:[],Core.ridePauses(ride));
+      const scan=Core.scanRide(ride).scan;
       const current=rideYear(ride)===year;
       if(!current){
         if(scan.intervals.length)previousTracks++;

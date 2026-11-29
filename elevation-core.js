@@ -20,7 +20,7 @@
     return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
   };
 
-  function screenSpikes(valid) {
+  function screenSpikes(valid, onSpike) {
     const screened = [];
     let spikesRejected = 0, segment = 0;
     for (let i = 0; i < valid.length; i++) {
@@ -33,7 +33,7 @@
       }
       const center = median(neighborhood);
       const tolerance = Math.max(8, finite(s.accuracy) ? s.accuracy * 1.8 : 8);
-      if (neighborhood.length >= 3 && Math.abs(s.altitude - center) > tolerance) { spikesRejected++; segment++; continue; }
+      if (neighborhood.length >= 3 && Math.abs(s.altitude - center) > tolerance) { spikesRejected++; segment++; if(onSpike)onSpike(s); continue; }
       screened.push({...s,segment});
     }
     return { screened, spikesRejected };
@@ -129,7 +129,7 @@
     const valid = (input || []).filter((s) => s && finite(s.distanceM) && finite(s.altitude) &&
       finite(s.time) && finite(s.segment) && s.altitude >= -1000 && s.altitude <= 10000 &&
       (!finite(s.accuracy) || (s.accuracy >= 0 && s.accuracy <= maxAccuracy)));
-    const { screened, spikesRejected } = screenSpikes(valid);
+    const { screened, spikesRejected } = screenSpikes(valid, opts.onSpike);
     const coveredM=screened.reduce((sum,p,i)=>i && screened[i-1].segment===p.segment ? sum+Math.max(0,p.distanceM-screened[i-1].distanceM) : sum,0);
     const smoothed = screened.map((s, i) => ({ ...s, elevationM: smoothAt(screened, i) }));
 

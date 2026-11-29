@@ -1,4 +1,4 @@
-/* VELOX Plus 0.13.1 — Wochenziel, Wochenüberblick und Aufzeichnungs-Puls.
+/* VELOX Plus 0.14.0 — Wochenziel, Wochenüberblick und Aufzeichnungs-Puls.
    Reine Zusatzdatei: liest nur vorhandene IndexedDB-Daten (wie analysis-pro.js) und verändert nie eine Tour.
    Browser: window.VELOXPlus · Node: module.exports (für tests/plus.test.js). */
 (function (root, factory) {
@@ -93,10 +93,10 @@
   function distanceOf(ride) {
     const Core = root.VELOXCore;
     if (!Core || !Array.isArray(ride.points)) return 0;
-    const key = ride.id + "|" + ride.points.length + "|" + ride.endedAt;
+    const key = ride.id + "|" + ride.points.length + "|" + ride.endedAt + "|" + Core.versionOf(ride);
     const hit = state.memo.get(key);
     if (hit !== undefined) return hit;
-    const m = Core.scan(ride.points).distanceM;
+    const m = Core.scanRide(ride).scan.distanceM;
     if (state.memo.size > 300) state.memo.clear();
     state.memo.set(key, m);
     return m;
@@ -189,5 +189,5 @@
     else mount();
   }
 
-  return { weekStart, weeklyBuckets, streakWeeks, goalProgress, normalizeGoal, ringSvg, barsSvg, start, version: "0.13.1" };
+  return { weekStart, weeklyBuckets, streakWeeks, goalProgress, normalizeGoal, ringSvg, barsSvg, start, version: "0.14.0" };
 });

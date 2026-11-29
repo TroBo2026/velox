@@ -22,15 +22,7 @@
      damit die Auswertung sie verwerfen kann. Negative Werte (iOS: „ungültig“) machen die GPS-Höhe unbrauchbar.
      Früher wurden Genauigkeiten über 100 m zu „unbekannt“ und Höhen dadurch fälschlich akzeptiert. */
   function fuseAltitude(gpsAltitude,gpsAccuracy,now=Date.now()){
-    const accuracyReported=Number.isFinite(gpsAccuracy);
-    const gpsValid=finite(gpsAltitude,-1000,10000)&&!(accuracyReported&&gpsAccuracy<0);
-    const gpsSigma=accuracyReported&&gpsAccuracy>=0?Math.max(0.5,gpsAccuracy):null;
-    const native=getFreshNativeSample(now);
-    if(!native)return {altitudeM:gpsValid?gpsAltitude:null,accuracyM:gpsValid?gpsSigma:null,source:gpsValid?"gps":"unavailable",pressureKPa:null};
-    if(!gpsValid||gpsSigma===null||gpsSigma>100)return {altitudeM:native.altitudeM,accuracyM:native.accuracyM,source:"barometer",pressureKPa:native.pressureKPa};
-    const gpsWeight=1/(gpsSigma*gpsSigma),barometerWeight=1/(native.accuracyM*native.accuracyM);
-    const altitudeM=(gpsAltitude*gpsWeight+native.altitudeM*barometerWeight)/(gpsWeight+barometerWeight);
-    return {altitudeM,accuracyM:Math.sqrt(1/(gpsWeight+barometerWeight)),source:"gps+barometer",pressureKPa:native.pressureKPa};
+    return window.VELOXSource.altitude(gpsAltitude,gpsAccuracy,getFreshNativeSample(now));
   }
   function getCapabilities(){
     return {

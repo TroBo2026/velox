@@ -1,13 +1,14 @@
 /* VELOX offline shell — versioned, same-origin only.
    Netzwerk zuerst (kurzes Zeitlimit), sonst Cache: so ist nach einem Update nie eine Mischung aus alter und neuer
    Version aktiv, und die App startet trotzdem offline. */
-const CACHE = "velox-shell-v47";
+const CACHE = "velox-shell-v48";
 const SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./velox-extras.css",
   "./velox-polish.css",
+  "./gps-source.js",
   "./sensor-core.js",
   "./elevation-core.js",
   "./ride-core.js",

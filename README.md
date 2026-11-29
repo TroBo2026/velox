@@ -7,11 +7,11 @@
 
 VELOX ist ein local-first Fahrrad-Tracker. Die Produktvision steht in [`docs/PRODUCT_VISION.md`](docs/PRODUCT_VISION.md). Dieses Repository enthält einen testbaren **Web-App-Prototyp (PWA) für iPhone und iPad** sowie ein vorbereitetes **natives SwiftUI-Projekt** (`ios/`).
 
-**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0131) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
+**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0140) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
 
 ---
 
-## Aktueller Stand – Version 0.13.1
+## Aktueller Stand – Version 0.14.0
 
 ### Aufzeichnung
 - GPS-Aufzeichnung mit Pause, Fortsetzen und Tourabschluss; Start auf der Startseite oder direkt auf der Track-Seite. Eine laufende Tour kann nicht versehentlich ein zweites Mal gestartet werden.
@@ -37,6 +37,12 @@ VELOX ist ein local-first Fahrrad-Tracker. Die Produktvision steht in [`docs/PRO
 - Höhenwerte mit gemeldeter vertikaler Ungenauigkeit über 35 m werden ausgelassen; Änderungen unter der adaptiven Schwelle (mindestens 2,5 m, höchstens 6 m) werden nicht aufsummiert. Fehlende Genauigkeitsangaben werden nicht als gute Messqualität eingestuft.
 - Steigungswerte stammen aus demselben geglätteten Höhenprofil; große Zeit-/Distanzlücken werden ausgelassen.
 - Die Kartenansicht ist bewusst toleranter als die Messwerte: Stillstand trennt eine Route nicht, echte GPS-Lücken (über 180 s) schon.
+
+### Lokale Neuberechnung
+
+In der Detailansicht einer abgeschlossenen Fahrt öffnet **Neuberechnung vergleichen** eine Vorschau mit Distanz, Bewegungszeit, Intervallspitze, Stopps und Höhengewinn. **Diese Auswertung übernehmen** aktiviert die neue Version für die Fahrt. **Letzte Übernahme rückgängig machen** stellt die vorige Berechnung auch nach einem Neustart wieder her. Wer nur die Vorschau öffnet, verändert die Fahrt nicht.
+
+Neue Aufnahmen verwenden web-2.0 und speichern die Browserbeobachtungen zusätzlich zu den bisherigen Streckenpunkten. Bei Altaktivitäten zeigt die App, welche Datengrundlage verfügbar ist. JSON-Sicherungen enthalten genaue private Positionen einschließlich verworfener Beobachtungen. Sicherungen lokal aufbewahren und nur bewusst weitergeben.
 
 ### Daten und Export
 - GPX-Export einzelner Touren; GPS-Lücken werden als getrennte GPX-Tracksegmente exportiert.
@@ -117,7 +123,7 @@ Empfohlene Cloudflare-Pages-Einstellungen:
 
 Nach erfolgreichem Deployment die HTTPS-Adresse auf dem iPhone in Safari öffnen und den Standortzugriff erlauben. Optional über Safari → Teilen → Zum Home-Bildschirm hinzufügen.
 
-**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v47`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
+**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v48`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
 
 ## Entwicklung und Tests
 
@@ -125,7 +131,8 @@ Voraussetzung: Node.js 20 oder neuer. Es gibt keinen Build-Schritt.
 
 ```bash
 node --check app.js              # Syntax prüfen (analog für die übrigen .js-Dateien)
-node tests/core.test.js   # Barometer-Fusion und Zeitstempel-Regeln
+node tests/core.test.js   # Rechenkern und Höhenprofil
+node --test tests/data-engine.test.js   # Versionen, Rohspur, Drift und 10.000 Punkte
 node tests/app.smoke.test.js     # App lädt ohne Fehler; Distanz, Stillstand, Cache, Robustheit
 node tests/wrapped.test.js       # Jahresauswertung, Wegvergleich und Profilabdeckung
 node tests/plus.test.js          # Wochenziele und Wochenstatistiken
@@ -181,6 +188,8 @@ Die zentrale Roadmap führt die Phasen 0–7, bestehende Funktionen, offene Aufg
 ---
 
 ## Versionsverlauf
+
+**0.14.0** – Versionierte Data Engine, Rohbeobachtungen, lokale Vorschau, Übernahme und Rücknahme.
 
 **0.13.1** – Exakter gleitender Kilometer, abgesicherte Steigungsbasis, Zeitbilanz und Intervallperzentile.
 
