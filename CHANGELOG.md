@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0 – Diagnostics, Algorithmuslabor und Replay
+
+Abgeschlossene Fahrten öffnen ein eigenes lokales Diagnosezentrum. Messpunkt, Karte, Diagramm und Replay sind verknüpft. Das Labor vergleicht Versionen und Filtergrenzen auf derselben Beobachtungsfolge. JSON, CSV und GPX werden nur auf Anforderung lokal erzeugt.
+
 ## 0.14.0 – Lokale Data Engine
 
 Neue GPS-Aufzeichnungen bewahren jede Beobachtung samt Sensorzeit, Empfangszeit, Richtung, gemeldeter Genauigkeit und optionalem Barometer-Beleg. Bestehende Aktivitäten behalten die Berechnung aus 0.13.1. In der Fahrtansicht kann man web-2.0 lokal vergleichen, übernehmen und zur vorherigen Auswertung zurückkehren. Jahres- und Wochenstatistik berücksichtigen die gewählte Version.
