@@ -1,4 +1,4 @@
-/* VELOX 0.13.0 — local-first cycling tracker */
+/* VELOX 0.13.1 — local-first cycling tracker */
 (() => {
   "use strict";
   if(!window.VELOXCore||!window.VELOXCharts){
@@ -9,7 +9,7 @@
   const DB_NAME = "velox-local";
   const DB_VERSION = 1;
   const STORE = "rides";
-  const APP_VERSION = "0.13.0";
+  const APP_VERSION = "0.13.1";
   const Core = window.VELOXCore;
   const Charts = window.VELOXCharts;
   const $ = (id) => document.getElementById(id);
@@ -141,7 +141,7 @@
   }
   function computeRide(ride){
     const c=Core.calcRide(ride,{
-      elapsedSeconds:ride===activeRide?activeSeconds(ride):undefined
+      now:ride===activeRide?Date.now():undefined
     });
     c.speedZones=speedZoneStats(c.intervals);
     c.movingRatio=c.movingRatio===null?0:c.movingRatio*100;
@@ -149,7 +149,6 @@
     const t=c.gradeTerrain,total=c.gradeDistanceM;
     c.gradeDistribution=[{key:"uphill",label:"Anstieg",distanceM:t.uphill},{key:"flat",label:"Flach",distanceM:t.flat},{key:"downhill",label:"Gefälle",distanceM:t.downhill}]
       .map(item=>({...item,percent:total?item.distanceM/total*100:0}));
-    c.vam=c.climbPerHour||0;
     return c;
   }
   function calcRide(ride){
@@ -198,11 +197,11 @@
     entries.forEach(({calc})=>{(calc.gradeDistribution||[]).forEach(x=>terrain[x.key]+=x.distanceM);(calc.speedZones||[]).forEach((x,i)=>speed[i]+=x.seconds);});
     const terrainTotal=terrain.uphill+terrain.flat+terrain.downhill,speedTotal=speed.reduce((sum,x)=>sum+x,0);
     const avgSpeed=totals.movingSeconds?totals.distanceM/totals.movingSeconds*3.6:0,avgSpeedLabel=avgSpeed?fmt(avgSpeed)+" km/h":"–";
-    const vamEntries=entries.filter(x=>x.calc.gradeSamples>0&&x.calc.movingSeconds>0),vamMovingSeconds=vamEntries.reduce((sum,x)=>sum+x.calc.movingSeconds,0),vamGain=vamEntries.reduce((sum,x)=>sum+x.calc.elevationGain,0);
+    const vamEntries=entries.filter(x=>x.calc.climbPerHour!==null),vamMovingSeconds=vamEntries.reduce((sum,x)=>sum+x.calc.movingSeconds,0),vamGain=vamEntries.reduce((sum,x)=>sum+x.calc.elevationGain,0);
     const pick=(get,valid=()=>true)=>entries.filter(x=>valid(x.calc)).reduce((best,x)=>!best||get(x.calc)>get(best.calc)?x:best,null);
     const longest=pick(c=>c.distanceM,c=>c.distanceM>0),mostClimb=pick(c=>c.elevationGain,c=>c.elevationProfile.validCount>=2);
     const fastestAvg=pick(c=>c.averageSpeed,c=>c.movingSeconds>0),topSpeed=pick(c=>c.maxSpeed,c=>c.maxSpeed>0);
-    const longestTime=pick(c=>c.movingSeconds,c=>c.movingSeconds>0),highPoint=pick(c=>c.elevationMax,c=>c.elevationMax!==null),bestVam=pick(c=>c.vam,c=>c.movingSeconds>0&&c.elevationGain>0);
+    const longestTime=pick(c=>c.movingSeconds,c=>c.movingSeconds>0),highPoint=pick(c=>c.elevationMax,c=>c.elevationMax!==null),bestVam=pick(c=>c.climbPerHour,c=>c.movingSeconds>0&&c.elevationGain>0);
     const climb=entries.filter(x=>x.calc.longestClimb).reduce((best,x)=>!best||x.calc.longestClimb.distanceM>best.calc.longestClimb.distanceM?x:best,null);
     const fastestKm=entries.filter(x=>x.calc.fastestKilometerSeconds!==null).reduce((best,x)=>!best||x.calc.fastestKilometerSeconds<best.calc.fastestKilometerSeconds?x:best,null);
     const records=[
@@ -210,11 +209,11 @@
       wrappedRecord("Meiste Höhenmeter bei einer Tour",mostClimb,"+"+Math.round(mostClimb?.calc.elevationGain||0)+" m"),
       wrappedRecord("Längster zusammenhängender Anstieg",climb,climb?fmt(climb.calc.longestClimb.distanceM/1000,2)+" km · +"+Math.round(climb.calc.longestClimb.gainM)+" m · "+fmt(climb.calc.longestClimb.averageGrade)+" %":""),
       wrappedRecord("Höchste Durchschnittsgeschwindigkeit",fastestAvg,fastestAvg?fmt(fastestAvg.calc.averageSpeed)+" km/h":""),
-      wrappedRecord("Höchste GPS-Geschwindigkeit",topSpeed,topSpeed?fmt(topSpeed.calc.maxSpeed)+" km/h":""),
+      wrappedRecord("Höchstes Intervalltempo",topSpeed,topSpeed?fmt(topSpeed.calc.maxSpeed)+" km/h":""),
       wrappedRecord("Längste Bewegungszeit",longestTime,fmtTime(longestTime?.calc.movingSeconds||0)),
       wrappedRecord("Höchster aufgezeichneter Punkt",highPoint,highPoint?Math.round(highPoint.calc.elevationMax)+" m":""),
       wrappedRecord("Schnellster voller Kilometer",fastestKm,fastestKm?fmtTime(fastestKm.calc.fastestKilometerSeconds):""),
-      wrappedRecord("Höhengewinn je Bewegungsstunde",bestVam,Math.round(bestVam?.calc.vam||0)+" m/h")
+      wrappedRecord("Höhengewinn je Bewegungsstunde",bestVam,Math.round(bestVam?.calc.climbPerHour||0)+" m/h")
     ].filter(Boolean).join("");
     const terrainBars=terrainTotal?[
       wrappedBar("Anstieg",terrain.uphill/terrainTotal*100,fmt(terrain.uphill/1000,1)+" km","uphill"),
@@ -228,7 +227,7 @@
       '<p class="wrapped-hero-note">Jede Zahl entsteht neu aus deinem lokalen Fahrradtourenarchiv. Tempo und Distanz nutzen akzeptierte GPS-Abschnitte; fehlende oder unplausible Messpunkte werden nicht künstlich ergänzt.</p></section>'+
       '<div class="metric-grid wrapped-kpis">'+metric("Gesamtdistanz",fmt(totals.distanceM/1000,2)+" km")+metric("Bewegungszeit",fmtTime(totals.movingSeconds))+metric("Aufstieg gesamt","+"+Math.round(totals.gain)+" m")+metric("Abstieg gesamt","−"+Math.round(totals.loss)+" m")+metric("Fahrradtouren",String(entries.length))+metric("Ø Streckenlänge",fmt(totals.distanceM/1000/entries.length)+" km")+metric("Höhengewinn je Bewegungsstunde",vamMovingSeconds?Math.round(vamGain/(vamMovingSeconds/3600))+" m/h":"–")+metric("Ø Geschwindigkeit",avgSpeedLabel)+'</div>'+
       '<section class="panel wrapped-panel"><span class="eyebrow">DEINE BESTLEISTUNGEN</span><h3>Persönliche Rekorde</h3><div class="wrapped-record-grid">'+(records||'<p class="small-note">Noch keine Rekorde berechenbar.</p>')+'</div></section>'+
-      '<section class="panel wrapped-panel"><span class="eyebrow">DEIN GELÄNDEPROFIL</span><h3>Gelände-Verteilung</h3>'+terrainBars+'<p class="wrapped-context">'+(terrainTotal?fmt(terrainTotal/1000,2)+' km auswertbare Steigungsabschnitte bilden die Grundlage dieser Verteilung.':'Für diese Verteilung liegen keine ausreichend verlässlichen Höhenabschnitte vor.')+'</p><h3>Geschwindigkeitszonen</h3>'+speedBars+'<p class="wrapped-context">'+(speedTotal?fmtTime(speedTotal)+' erkannte Bewegungszeit bilden die Grundlage der Tempoanteile.':'Für die Tempoverteilung liegen keine gültigen Bewegungsintervalle vor.')+'</p><p class="wrapped-context">„Höhengewinn je Bewegungsstunde“ teilt den gesamten Aufstieg durch die Bewegungszeit und nutzt nur Touren mit auswertbaren Steigungsdaten.</p></section>'+
+      '<section class="panel wrapped-panel"><span class="eyebrow">DEIN GELÄNDEPROFIL</span><h3>Gelände-Verteilung</h3>'+terrainBars+'<p class="wrapped-context">'+(terrainTotal?fmt(terrainTotal/1000,2)+' km auswertbare Steigungsabschnitte bilden die Grundlage dieser Verteilung.':'Für diese Verteilung liegen keine ausreichend verlässlichen Höhenabschnitte vor.')+'</p><h3>Geschwindigkeitszonen</h3>'+speedBars+'<p class="wrapped-context">'+(speedTotal?fmtTime(speedTotal)+' erkannte Bewegungszeit bilden die Grundlage der Tempoanteile.':'Für die Tempoverteilung liegen keine gültigen Bewegungsintervalle vor.')+'</p><p class="wrapped-context">„Höhengewinn je Bewegungsstunde“ teilt den gesamten Aufstieg durch die Bewegungszeit und nutzt nur Touren mit auswertbarem Höhenverlauf.</p></section>'+
       '<p class="wrapped-refresh-note">Dein Rückblick wird beim Öffnen und nach jeder gespeicherten oder importierten Fahrradtour frisch aus dem lokalen Archiv berechnet.</p>';
   }
   /* ---------- Navigation, Karten ---------- */
@@ -445,7 +444,7 @@
       ["Distanz",c=>c.scan.acceptedIntervals?fmt(c.distanceM/1000)+" km":"–"],
       ["Bewegungszeit",c=>c.scan.acceptedIntervals?fmtTime(c.movingSeconds):"–"],
       ["Ø Geschwindigkeit",c=>c.movingSeconds?fmt(c.averageSpeed)+" km/h":"–"],
-      ["Max. Geschwindigkeit",c=>c.movingSeconds?fmt(c.maxSpeed)+" km/h":"–"],
+      ["Höchstes Intervalltempo",c=>c.movingSeconds?fmt(c.maxSpeed)+" km/h":"–"],
       ["Aufstieg",c=>hasElevationSpan(c.elevationProfile)?Math.round(c.elevationGain)+" m":"–"],
       ["Abstieg",c=>hasElevationSpan(c.elevationProfile)?Math.round(c.elevationLoss)+" m":"–"],
       ["Höchster Punkt",c=>c.elevationMax===null?"–":Math.round(c.elevationMax)+" m"],
@@ -765,7 +764,7 @@
     const middle=ride.startedAt+((ride.endedAt||Date.now())-ride.startedAt)/2;
     const target=points.reduce((best,p)=>Math.abs(p.t-middle)<Math.abs(best.t-middle)?p:best,points[0]);
     const ageDays=(Date.now()-middle)/86400000,recent=ageDays<=7;
-    const params=new URLSearchParams({latitude:String(target.lat),longitude:String(target.lon),hourly:"temperature_2m,precipitation,weather_code,cloud_cover",timezone:"UTC"});
+    const params=new URLSearchParams({latitude:target.lat.toFixed(2),longitude:target.lon.toFixed(2),hourly:"temperature_2m,precipitation,weather_code,cloud_cover",timezone:"UTC"});
     let url;
     if(recent){params.set("past_days","7");params.set("forecast_days","1");url="https://api.open-meteo.com/v1/forecast?"+params;}
     else{const day=new Date(middle).toISOString().slice(0,10);params.set("start_date",day);params.set("end_date",day);url="https://archive-api.open-meteo.com/v1/archive?"+params;}
@@ -867,7 +866,7 @@
       metric("Max. Steigung",c.gradeSamples?fmt(Math.max(0,c.gradeMax))+" %":"–")+
       metric("Steilste Abfahrt",c.gradeSamples?fmt(Math.abs(Math.min(0,c.gradeMin)))+" %":"–")+
       metric("Längster Anstieg",c.longestClimb?fmt(c.longestClimb.distanceM/1000,2)+" km / +"+Math.round(c.longestClimb.gainM)+" m":"–")+
-      metric("Höhengewinn je Bewegungsstunde",c.gradeSamples>0&&c.movingSeconds?Math.round(c.vam)+" m/h":"–");
+      metric("Höhengewinn je Bewegungsstunde",c.climbPerHour!==null?Math.round(c.climbPerHour)+" m/h":"–");
     const routeCards=
       metric("Max. vom Start",c.maxFromStartM===null?"–":fmt(c.maxFromStartM/1000,2)+" km")+
       metric("Luftlinie Start–Ziel",c.straightDistanceM===null?"–":fmt(c.straightDistanceM/1000,2)+" km")+
@@ -875,12 +874,12 @@
     const timeCards=
       metric("Fahrzeit in Bewegung",hasGps?fmtTime(c.movingSeconds):"–")+
       metric("Dauer ohne manuelle Pausen",hasDuration?fmtTime(c.elapsedSeconds):"–")+
-      metric("Stand- und Lückenzeit",hasDuration?fmtTime(c.stoppedSeconds):"–")+
-      metric("Bewegungsanteil",hasGps&&hasDuration&&c.elapsedSeconds>0?fmt(c.movingRatio,0)+" %":"–")+
-      metric("Schnellster voller Kilometer",c.fastestKilometerSeconds===null?"–":fmtTime(c.fastestKilometerSeconds))+
+      metric("Stand- und Lückenzeit",hasDuration&&c.unknownSeconds!==null?fmtTime(c.stoppedSeconds):"–")+
+      metric("Bewegungsanteil",hasGps&&hasDuration&&c.unknownSeconds!==null&&c.elapsedSeconds>0?fmt(c.movingRatio,0)+" %":"–")+
+      metric("Schnellster voller Kilometer",c.fastestKilometerSeconds===null?"Kein zusammenhängender Kilometer":fmtTime(c.fastestKilometerSeconds))+
       metric("Erkannte Stopps",stops.count===null?"–":String(stops.count))+
       metric("Längster Stopp",stops.longestSeconds===null?"–":fmtTime(stops.longestSeconds));
-    const speedCards=metric("Ø Geschwindigkeit",c.movingSeconds?fmt(c.averageSpeed)+" km/h":"–")+metric("Max. GPS-Geschwindigkeit",c.movingSeconds?fmt(c.maxSpeed)+" km/h":"–")+metric("Geschwindigkeits-Median",c.movingSeconds?fmt(c.medianSpeed)+" km/h":"–");
+    const speedCards=metric("Ø Geschwindigkeit",c.movingSeconds?fmt(c.averageSpeed)+" km/h":"–")+metric("Höchstes Intervalltempo",c.movingSeconds?fmt(c.maxSpeed)+" km/h":"–")+metric("Geschwindigkeits-Median",c.movingSeconds?fmt(c.medianSpeed)+" km/h":"–");
     const gpsQuality=!c.elevationProfile.validCount?"Keine Höhenmessung":c.elevationQuality==="high"?"Gut":c.elevationQuality==="medium"?"Mittel":"Eingeschränkt";
     const profile=c.elevationProfile;
     const accuracyNote=Number.isFinite(c.elevationAccuracy)
@@ -899,7 +898,7 @@
       '<section class="detail-section panel detail-panel"><h3>Tempo je Streckenabschnitt</h3><label class="split-control" for="rideSplitLength">Abschnittslänge <select id="rideSplitLength"><option value="1000">1 km</option><option value="5000">5 km</option><option value="10000">10 km</option></select></label><div id="rideSplitChart"></div></section>'+
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">GELÄNDE</span><h3>Steigungsprofil</h3><div class="chart-box" id="gradeChart"></div><div class="metric-grid detail-metrics">'+elevationCards+'</div>'+renderRideBreakdowns(c)+'</div></section>'+
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">ROUTE</span><h3>Entfernung und Streckenform</h3><div class="metric-grid detail-metrics">'+routeCards+'</div><p>Geradlinigkeit wird nur angezeigt, wenn die Route ohne GPS-Lücken aufgezeichnet wurde. Bei einer Rundtour liegt sie naturgemäß nahe 0 %.</p></div></section>'+
-      '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">ZEIT & AUFZEICHNUNG</span><h3>Bewegungs- und Standzeiten</h3><div class="ride-time-strip"><div><span>START</span><strong>'+startTime+' Uhr</strong></div><div><span>ENDE</span><strong>'+endTime+' Uhr</strong></div></div>'+(hasDuration?renderTimeDistribution(c,(r.endedAt-r.startedAt)/1000):"")+'<div class="metric-grid detail-metrics">'+timeCards+'</div><p>Bewegungszeit wird aus akzeptierten GPS-Intervallen berechnet. Ein Stopp zählt ab 10 Sekunden Stillstand (unter 1,5 km/h oder laut GPS-Geschwindigkeit stehend); GPS-Lücken werden nicht als Stopp gewertet, sind aber in der Stand- und Lückenzeit enthalten. Die Erkennung ist eine GPS-Näherung.</p></div></section>'+
+      '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">ZEIT & AUFZEICHNUNG</span><h3>Bewegungs- und Standzeiten</h3><div class="ride-time-strip"><div><span>START</span><strong>'+startTime+' Uhr</strong></div><div><span>ENDE</span><strong>'+endTime+' Uhr</strong></div></div>'+(hasDuration?renderTimeDistribution(c):"")+'<div class="metric-grid detail-metrics">'+timeCards+'</div><p>Bewegungszeit wird aus akzeptierten GPS-Intervallen berechnet. Ein Stopp zählt ab 10 Sekunden Stillstand (unter 1,5 km/h oder laut GPS-Geschwindigkeit stehend); GPS-Lücken werden nicht als Stopp gewertet, sind aber in der Stand- und Lückenzeit enthalten. Die Erkennung ist eine GPS-Näherung.</p></div></section>'+
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">DATENQUELLEN & SENSORSTATUS</span><h3>Was wurde tatsächlich gemessen?</h3><div class="detail-source-list"><div><span>GPS-Positionen</span><strong>'+c.points.length+' gespeicherte Punkte</strong></div><div><span>GPS-Höhe</span><strong>'+c.elevationProfile.validCount+' verwertbare Höhenpunkte</strong></div><div><span>Barometer</span><strong>'+(c.elevationProfile.barometerCount?c.elevationProfile.barometerCount+" Höhenpunkte mit Barometerdaten":"Keine Barometerdaten")+'</strong></div><div><span>Kompass / Magnetometer</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Gyroskop / Beschleunigung</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Herzfrequenz / Leistung / Kadenz</span><strong>Keine Datenquelle vorhanden</strong></div></div><p>Das iPhone XR besitzt zusätzliche Sensorhardware. Safari/PWA kann sie jedoch nicht wie eine native iOS-App vollständig über Core Motion auslesen. VELOX zeigt daher nur Daten, die wirklich in dieser Tour gespeichert wurden.</p></div></section>'+
       '<div class="tracking-actions"><button class="secondary-button" id="renameRide">Umbenennen</button><button class="secondary-button" id="exportGpx">GPX exportieren</button><button class="danger-outline" id="deleteRide">Aktivität löschen</button></div>';
     setPage("detail");
@@ -1015,21 +1014,22 @@
       '<strong>'+fmt(split.averageSpeed)+' km/h</strong></li>'
     ).join("")+'</ol>';
   }
-  function renderTimeDistribution(c,totalSeconds){
+  function renderTimeDistribution(c){
+    const totalSeconds=c.totalSeconds;
     if(!totalSeconds)return "";
-    const moving=Math.min(c.movingSeconds,c.elapsedSeconds);
-    const standing=Math.min(c.stoppedGpsSeconds,c.elapsedSeconds-moving);
+    if(c.unknownSeconds===null)return "<p>Die gespeicherten GPS- und Pausenzeiten ergeben keine eindeutige Zeitaufteilung.</p>";
     const parts=[
-      {label:"Bewegung",seconds:moving,key:"moving"},
-      {label:"GPS-Stillstand",seconds:standing,key:"standing"},
-      {label:"Nicht zugeordnet",seconds:c.elapsedSeconds-moving-standing,key:"unknown"},
-      {label:"Manuell pausiert",seconds:Math.max(0,totalSeconds-c.elapsedSeconds),key:"paused"}
+      {label:"Bewegung",seconds:c.movingSeconds,key:"moving"},
+      {label:"GPS-Stillstand",seconds:c.stoppedGpsSeconds,key:"standing"},
+      {label:"GPS-Lücken über 30 s",seconds:c.gapSeconds,key:"gap"},
+      {label:"Nicht zugeordnet",seconds:c.unknownSeconds,key:"unknown"},
+      {label:"Manuell pausiert",seconds:c.pauseSeconds,key:"paused"}
     ];
     return '<div class="ride-time-bar" aria-hidden="true">'+parts.map(part=>
       '<i class="ride-time-'+part.key+'" style="width:'+part.seconds/totalSeconds*100+'%"></i>'
     ).join("")+'</div><ul class="ride-time-labels">'+parts.map(part=>
       '<li><i class="ride-time-'+part.key+'" aria-hidden="true"></i>'+part.label+' <strong>'+fmtTime(part.seconds)+'</strong></li>'
-    ).join("")+'</ul><p>Die gesamte Fahrtdauer umfasst auch manuelle Pausen. Nicht zugeordnete Zeit enthält unter anderem GPS-Lücken.</p>';
+    ).join("")+'</ul><p>Die gesamte Fahrtdauer umfasst auch manuelle Pausen. Nicht zugeordnete Zeit umfasst etwa das Warten auf den ersten GPS-Punkt oder verworfene Messintervalle.</p>'+(c.unlocatedPauseSeconds>0?'<p>Für einen Teil der Pausendauer fehlen Start- und Endzeit. Ihre Zuordnung zu GPS-Intervallen ist unsicher.</p>':'');
   }
   /* ---------- Export / Import ---------- */
   function exportGPX(r){

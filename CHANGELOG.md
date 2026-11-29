@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.1 – Messqualität im Web-Rechenkern
+
+- Gleitender Kilometer mit exakter Distanz und interpolierten Randzeiten. GPS-Unterbrechungen und Stillstand begrenzen die Suche.
+- Steigung ab 50 m zusammenhängendem Profil. Höhengewinn je Bewegungsstunde setzt einen verwertbaren Höhenverlauf voraus.
+- Rückläufige Zeitstempel zählen bereits beobachtete Zeit kein zweites Mal. Die Zeitverteilung trennt manuelle Pausen, GPS-Lücken über 30 s und übrige Zeit. Widersprüchliche Altangaben werden gekennzeichnet.
+- Das höchste akzeptierte Intervalltempo und P90/P95/P99 sind als solche ausgewiesen. Freiwillige Wetteranfragen runden die Position auf zwei Dezimalstellen.
+- Alle Änderungen betreffen die Auswertung oder Darstellung. IndexedDB und JSON-v1 benötigen keine Migration.
+
 ## 0.13.0 – Jahresrückblick
 
 Lokaler Jahresvergleich mit Entdeckungskarte, Jahreskennzahlen und PNG-Vorschau. Die Fahrtanalyse zeigt die Abdeckung des Höhenprofils und manuelle Pausen in der Zeitverteilung.

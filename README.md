@@ -7,11 +7,11 @@
 
 VELOX ist ein local-first Fahrrad-Tracker. Die Produktvision steht in [`docs/PRODUCT_VISION.md`](docs/PRODUCT_VISION.md). Dieses Repository enthält einen testbaren **Web-App-Prototyp (PWA) für iPhone und iPad** sowie ein vorbereitetes **natives SwiftUI-Projekt** (`ios/`).
 
-**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0130) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
+**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0131) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
 
 ---
 
-## Aktueller Stand – Version 0.13.0
+## Aktueller Stand – Version 0.13.1
 
 ### Aufzeichnung
 - GPS-Aufzeichnung mit Pause, Fortsetzen und Tourabschluss; Start auf der Startseite oder direkt auf der Track-Seite. Eine laufende Tour kann nicht versehentlich ein zweites Mal gestartet werden.
@@ -25,7 +25,7 @@ VELOX ist ein local-first Fahrrad-Tracker. Die Produktvision steht in [`docs/PRO
 - Tourenanalyse: Distanz, Fahrzeit, Standzeit, Durchschnitts- und Maximaltempo, Auf- und Abstieg, höchster/tiefster Punkt, durchschnittliche und steilste Steigung, steilste Abfahrt.
 - Nach dem Speichern öffnet sich die Tour mit Strecke, Fahrtdauer von Start bis Ende (einschließlich Pausen) und Ø-Tempo während der Bewegung. Ein Tipp ins Tempoprofil markiert den zugehörigen GPS-Punkt auf der Online- oder Offline-Karte.
 - Geglättetes Geschwindigkeitsprofil, Höhenprofil und Steigungsprofil in jeder Tour-Detailansicht; GPS-Lücken werden nicht überbrückt.
-- Erweiterte Tourendetails: Steigungsverteilung, Zeit in Geschwindigkeitszonen, längster Anstieg, VAM, Median-Tempo, maximale Entfernung vom Start, Strecken-Geradlinigkeit sowie GPS-erkannte Stopps (ab 10 s unter 1,5 km/h; manuelle Pausen und GPS-Lücken zählen nicht).
+- Erweiterte Tourendetails: Steigungsverteilung, Zeit in Geschwindigkeitszonen, längster Anstieg, Höhengewinn je Bewegungsstunde, Median-Tempo, maximale Entfernung vom Start, Strecken-Geradlinigkeit sowie GPS-erkannte Stopps (ab 10 s unter 1,5 km/h; manuelle Pausen und GPS-Lücken zählen nicht).
 - Automatischer Vergleich der letzten drei gespeicherten Touren in den Statistiken.
 - **Wrapped** zeigt unter „Mehr“ den persönlichen Jahresrückblick mit Entdeckungskarte und exportierbarer Jahresgrafik. Die Rekorde des gesamten Archivs sind weiterhin aufklappbar.
 - **VELOX Pro Analyse:** optionale Einzeltour- und Archiv-Auswertung mit 1/5/10-km-Splits, Tempozonen, Steigungsverteilung, GPS-Qualitätsbericht, Höhen-Ausreißerbericht und Archiv-Rekorden. Sie liest nur vorhandene IndexedDB-Daten.
@@ -117,7 +117,7 @@ Empfohlene Cloudflare-Pages-Einstellungen:
 
 Nach erfolgreichem Deployment die HTTPS-Adresse auf dem iPhone in Safari öffnen und den Standortzugriff erlauben. Optional über Safari → Teilen → Zum Home-Bildschirm hinzufügen.
 
-**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v46`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
+**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v47`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
 
 ## Entwicklung und Tests
 
@@ -160,7 +160,7 @@ Die Entdeckungskarte vergleicht akzeptierte Fahrintervalle mit früheren lokalen
 
 **Test auf dem iPhone XR:** Die [synthetische Wrapped-Sicherung](tests/fixtures/wrapped.json) über „Mehr → Import“ einlesen. In einem leeren Testarchiv zeigt Wrapped für 2026 **0,44 km** insgesamt, **0,24 km** als längste Fahrt und **Mai** als aktivsten Monat. Der leicht versetzte Rückweg aus Januar ist bekannt, der Abzweig im Mai ergibt rund **0,12 km** neu. Bei eigenen Fahrten derselben Jahre ändern sich die Summen entsprechend. 2025 zeigt die Erstaufnahme ohne älteren Vergleich. „Jahresgrafik ansehen“ öffnen und das PNG speichern. Für den Offline-Test VELOX einmal online öffnen, anschließend im Flugmodus erneut starten.
 
-Der Wrapped-Reiter liest das vorhandene Tourenarchiv und berechnet Summen und Rekorde bei jedem Öffnen neu. Es wird kein neues IndexedDB-Feld benötigt und keine Tour verändert. Die Steigungsverteilung nutzt auswertbare geglättete GPS-Höhenabschnitte (Anstieg über +1,5 %, Gefälle unter −1,5 %). Tempo-Zonen verwenden akzeptierte Bewegungsintervalle (<15, 15–25 und >25 km/h). Der längste Anstieg wird aus zusammenhängenden Höhenabschnitten ab +1,5 % ermittelt. Die Netto-Höhenänderung wird zwischen erstem und letztem verlässlichem geglättetem Höhenpunkt derselben Tour bestimmt; der Höhenbereich ist Maximum minus Minimum der verlässlichen Höhenpunkte. VAM ist Höhengewinn geteilt durch Bewegungszeit. Die Strecken-Geradlinigkeit ist Luftlinie Start–Ziel geteilt durch die gefilterte GPS-Strecke und wird bei GPS-Unterbrechungen nicht angegeben.
+Der Wrapped-Reiter liest das vorhandene Tourenarchiv und berechnet Summen und Rekorde bei jedem Öffnen neu. Es wird kein neues IndexedDB-Feld benötigt und keine Tour verändert. Die Steigungsverteilung nutzt auswertbare geglättete GPS-Höhenabschnitte (Anstieg über +1,5 %, Gefälle unter −1,5 %). Tempo-Zonen verwenden akzeptierte Bewegungsintervalle (<15, 15–25 und >25 km/h). Der längste Anstieg wird aus zusammenhängenden Höhenabschnitten ab +1,5 % ermittelt. Die Netto-Höhenänderung wird zwischen erstem und letztem verlässlichem geglättetem Höhenpunkt derselben Tour bestimmt; der Höhenbereich ist Maximum minus Minimum der verlässlichen Höhenpunkte. Höhengewinn je Bewegungsstunde wird in m/h angegeben. Eine VAM für einzelne Anstiege erfordert zusätzlich die Dauer des jeweiligen Anstiegs. Die Strecken-Geradlinigkeit ist Luftlinie Start–Ziel geteilt durch die gefilterte GPS-Strecke und wird bei GPS-Unterbrechungen nicht angegeben.
 
 Schräglage, Beschleunigung/Bremsung, Herzfrequenz, Leistung, Trittfrequenz und Kalorien werden nicht angezeigt, solange dafür keine geeignete echte Sensor- oder Leistungsdatenquelle vorhanden ist.
 
@@ -170,22 +170,19 @@ Das Repository enthält ein eigenständiges SwiftUI-Projekt unter `ios/VELOX.xco
 
 GitHub Actions kann die Simulator-Targets auf macOS/Xcode bauen und die Rechen- und Paketvalidierungen ausführen. Ein erfolgreicher Simulator-Build ersetzt aber keinen Start im Simulator und keinen Test auf einem echten iPhone oder einer Apple Watch. Die Web-/PWA-Version bleibt deshalb die nutzbare Version, bis Aufzeichnung, Datenmigration, Sensoren und Watch-Verbindung auf Geräten geprüft wurden. Für lokale Installation und Debugging ist später ein Mac mit Xcode erforderlich.
 
-Das native Datenmodell bildet derzeit nur ausdrücklich definierte Felder ab. **Unbekannte zusätzliche JSON-Schlüssel aus Web-Touren werden noch nicht verlustfrei erhalten.** Der native JSON-v1-Codec validiert Sicherungen und kann kollidierende IDs anpassen, aber ein verlustfreier Rundlauf ist noch ein Freigabeblocker für die spätere Ablösung der PWA. Dafür brauchen wir gezielte Fixtures und Tests für alle Web-Felder, insbesondere `weather` und künftige Erweiterungen. Der native GPS-Recorder ist in dieser Entwicklungsstufe vordergrundorientiert; zuverlässige Hintergrundaufzeichnung ist noch nicht implementiert. Die `BarometerService.swift` nutzt den Core-Motion-Sample-Zeitstempel (monotone Geräte-Uptime, auf Unix-Zeit abgebildet) statt der verzögerten Callback-Empfangszeit. Das iOS-Barometer liefert zunächst relative Höhenänderungen; die Swift-Kalibrierung kann diese mit einem zeitnahen, ausreichend genauen GPS-Höhenreferenzpunkt verankern. Details und offene Gerätetests stehen in [`ios/README.md`](ios/README.md).
+Der native JSON-v1-Codec konvertiert Zeiten, behandelt ID-Kollisionen und bewahrt zusätzliche Modellfelder. Ein Rundlauftest mit PWA-Fixture gehört zur nativen CI. Die Freigabe einer produktiven Migration erfordert Tests mit realen Geräten und gesicherten Altarchiven. Der native GPS-Recorder ist in dieser Entwicklungsstufe vordergrundorientiert; zuverlässige Hintergrundaufzeichnung ist noch nicht implementiert. Die `BarometerService.swift` nutzt den Core-Motion-Sample-Zeitstempel (monotone Geräte-Uptime, auf Unix-Zeit abgebildet) statt der verzögerten Callback-Empfangszeit. Das iOS-Barometer liefert zunächst relative Höhenänderungen; die Swift-Kalibrierung kann diese mit einem zeitnahen, ausreichend genauen GPS-Höhenreferenzpunkt verankern. Details und offene Gerätetests stehen in [`ios/README.md`](ios/README.md).
 
 ## Geplante Entwicklung
 
-1. Reale iPhone-Tests für GPS-Qualität, Höhenprofil, Tourenspeicherung, Wake Lock und iOS-Verhalten
-2. `apple-touch-icon` (PNG) ergänzen und Leaflet selbst hosten (zugleich besser für Offline und Datenschutz)
-3. Native iOS-Sensoranbindung für Barometer/Core Motion prüfen und umsetzen, sobald ein nativer App-Unterbau vorhanden ist
-4. Echte Herzfrequenz-, Trittfrequenz- und Leistungssensoren anbinden
-5. Erweiterte Steigungsprofile, frei wählbare Tourenvergleiche und Rekorde
-6. Native iOS-/watchOS-Version und Offline-Karten evaluieren
+Die zentrale Roadmap führt die Phasen 0–7, bestehende Funktionen, offene Aufgaben, Abnahmebedingungen und die Paketberichte zusammen. [Produktvision und Roadmap](docs/PRODUCT_VISION.md#zentrale-roadmap-der-masterinitiative) · [Rechenvertrag](docs/ANALYSIS_SPEC.md)
 
 **Grundprinzipien:** echte Messwerte statt erfundener Daten, jede Tour einzeln zugänglich, Gesamtstatistiken getrennt, lokale Speicherung zuerst und keine verpflichtenden Abos.
 
 ---
 
 ## Versionsverlauf
+
+**0.13.1** – Exakter gleitender Kilometer, abgesicherte Steigungsbasis, Zeitbilanz und Intervallperzentile.
 
 **0.13.0** – Lokaler Jahresrückblick, Entdeckungskarte, teilbare Grafik und Profilabdeckung.
 

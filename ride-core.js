@@ -60,9 +60,18 @@
     let run = 0, distanceM = 0, movingSeconds = 0, gapSeconds = 0, stoppedGpsSeconds = 0, acceptedIntervals = 0;
     // Liefert das Gerät nie eine Doppler-Geschwindigkeit ≥ 1 m/s, sind die Werte (z. B. dauerhaft 0) nicht vertrauenswürdig.
     const dopplerUsable = points.some((p) => p && finite(p.speed) && p.speed >= 1);
+    let latestTime = -Infinity;
     for (let i = 0; i < points.length; i++) {
       if (!validPoint(points[i])) { rejected.invalid++; run++; continue; }
+      const previousLatest = latestTime;
+      latestTime = Math.max(latestTime, points[i].t);
       if (i === 0 || !validPoint(points[i - 1])) continue;
+      if (points[i].t <= previousLatest || points[i - 1].t < previousLatest) {
+        cls[i] = { kind: "gap", reason: "clock", durationS: 0 };
+        rejected.clock++;
+        run++;
+        continue;
+      }
       if (overlapsPause(points[i - 1].t, points[i].t, pauses)) {
         const pauseGap = { kind: "gap", reason: "pause", durationS: 0 };
         cls[i] = pauseGap;
@@ -129,7 +138,7 @@
       let j = i - 1;
       while (j > 0 && samples[j - 1].segment === b.segment && b.distanceM - samples[j].distanceM < GRADE.baseM) j--;
       const a = samples[j], span = b.distanceM - a.distanceM;
-      if (span < GRADE.baseM * 0.6) continue;
+      if (span < GRADE.baseM) continue;
       const grade = (b.elevationM - a.elevationM) / span * 100;
       if (!finite(grade) || Math.abs(grade) > GRADE.maxAbsPct) continue;
       items.push({ distanceM: (a.distanceM + b.distanceM) / 2, endM: b.distanceM, weightM: b.distanceM - prev.distanceM,
@@ -176,20 +185,44 @@
   }
 
   function quantile(values, q) {
-    if (!values.length) return null;
-    const s = values.slice().sort((a, b) => a - b), pos = (s.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
+    return sortedQuantile(values.slice().sort((a, b) => a - b), q);
+  }
+  function sortedQuantile(s, q) {
+    if (!s.length) return null;
+    const pos = (s.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
     return s[lo] + (s[hi] - s[lo]) * (pos - lo);
   }
 
   function fastestKilometer(intervals) {
-    let best = null, d = 0, t = 0, start = 0;
+    let best = Infinity, distance = 0, seconds = 0, start = 0;
     for (let i = 0; i < intervals.length; i++) {
-      if (i > 0 && (intervals[i].fromIndex !== intervals[i - 1].toIndex || intervals[i].run !== intervals[i - 1].run)) { d = 0; t = 0; start = i; }
-      d += intervals[i].distanceM; t += intervals[i].durationS;
-      while (d - intervals[start].distanceM >= 1000) { d -= intervals[start].distanceM; t -= intervals[start].durationS; start++; }
-      if (d >= 1000 && (best === null || t < best)) best = t;
+      const tail = intervals[i];
+      if (i && (tail.fromIndex !== intervals[i - 1].toIndex || tail.run !== intervals[i - 1].run)) {
+        distance = 0;
+        seconds = 0;
+        start = i;
+      }
+      distance += tail.distanceM;
+      seconds += tail.durationS;
+      // Duration varies linearly until either edge of the window crosses a fix.
+      // Check each start fix whose 1000 m endpoint lies inside the new interval,
+      // then the window ending exactly at the new fix. Keep its partial head.
+      while (distance >= 1000) {
+        const excess = distance - 1000;
+        if (excess <= tail.distanceM) {
+          best = Math.min(best, seconds - excess / tail.distanceM * tail.durationS);
+        }
+        const head = intervals[start];
+        if (excess < head.distanceM) {
+          best = Math.min(best, seconds - excess / head.distanceM * head.durationS);
+          break;
+        }
+        distance -= head.distanceM;
+        seconds -= head.durationS;
+        start++;
+      }
     }
-    return best;
+    return finite(best) ? best : null;
   }
 
   /* Stopps: zusammenhängende Stillstands-Intervalle ab 10 s; Pausen der App beenden einen Stopp. */
@@ -222,19 +255,16 @@
         s.distanceM += portion; s.movingSeconds += time; cursor += portion; rem -= portion;
       }
     }
-    return Array.from(out.values()).map((s) => ({ ...s, complete: s.distanceM >= splitM - 1,
+    return Array.from(out.values()).map((s) => ({ ...s, complete: s.distanceM >= splitM - 1e-6,
       averageSpeed: s.movingSeconds > 0 ? s.distanceM / s.movingSeconds * 3.6 : 0 }));
   }
 
   const ZONES = [{ label: "0–10 km/h", min: 0, max: 10 }, { label: "10–20 km/h", min: 10, max: 20 },
     { label: "20–30 km/h", min: 20, max: 30 }, { label: "Über 30 km/h", min: 30, max: Infinity }];
 
-  function recordedPauseMs(ride,start,end){
-    const span=Math.max(0,end-start);
-    const recorded=finite(ride?.pausedMs)?Math.max(0,Math.min(span,ride.pausedMs)):0;
-    const pauses=ridePauses(ride);
-    if(!Array.isArray(pauses))return recorded;
-    const ranges=pauses.map(p=>[p?.start??p?.startedAt,p?.end??p?.endedAt])
+  function locatedPauseMs(start,end,pauses){
+    if(!Array.isArray(pauses))return 0;
+    const ranges=pauses.map(p=>[p?.start??p?.startedAt,p?.end??p?.endedAt??end])
       .filter(([a,b])=>finite(a)&&finite(b)&&b>a).sort((a,b)=>a[0]-b[0]);
     let until=start,total=0;
     for(const [a,b] of ranges){
@@ -242,7 +272,7 @@
       total+=Math.max(0,stop-Math.max(until,a));
       until=Math.max(until,stop);
     }
-    return Math.max(total,recorded);
+    return total;
   }
 
   function analyze(ride, options) {
@@ -256,16 +286,31 @@
 
     const last = points[points.length - 1];
     const start = finite(ride && ride.startedAt) ? ride.startedAt : (points[0] && points[0].t) || 0;
-    const end = finite(ride && ride.endedAt) ? ride.endedAt : (last && last.t) || start;
-    const elapsedSeconds = finite(opts.elapsedSeconds) ? opts.elapsedSeconds : Math.max(0, (end - start - recordedPauseMs(ride,start,end)) / 1000);
+    const end = finite(ride && ride.endedAt) ? ride.endedAt : finite(opts.now) ? opts.now : finite(last?.t) ? last.t : start;
+    const totalSeconds = Math.max(0, (end - start) / 1000);
+    const locatedSeconds = locatedPauseMs(start, end, pauses) / 1000;
+    const recordedSeconds = finite(ride?.pausedMs) ? Math.min(totalSeconds, ride.pausedMs / 1000) : 0;
+    // pausedMs contains completed pauses. A recovered legacy ride can also have
+    // an open pause while earlier pause boundaries are unavailable.
+    let recordedWithOpen = recordedSeconds;
+    if (ride?.status === "paused" && finite(ride.pauseStarted)) {
+      recordedWithOpen += Math.max(0, (end - Math.max(start, ride.pauseStarted)) / 1000);
+    }
+    const pauseSeconds = Math.min(totalSeconds, Math.max(locatedSeconds, recordedWithOpen));
+    const unlocatedPauseSeconds = pauseSeconds - locatedSeconds;
+    const elapsedSeconds = finite(opts.elapsedSeconds) ? opts.elapsedSeconds : totalSeconds - pauseSeconds;
     const movingSeconds = s.movingSeconds;
     const stoppedSeconds = Math.max(0, elapsedSeconds - movingSeconds);
 
+    const remaining = elapsedSeconds - movingSeconds - s.stoppedGpsSeconds - s.gapSeconds;
+    // Legacy aggregate pauses can overlap observed GPS time without locatable boundaries.
+    const unknownSeconds = remaining < -1e-6 ? null : Math.max(0, remaining);
     const zones = ZONES.map((z) => ({ ...z, seconds: 0 }));
     for (const it of s.intervals) {
       const z = zones.find((x) => it.speedKmh >= x.min && it.speedKmh < x.max);
       if (z) z.seconds += it.durationS;
     }
+    const speeds = s.speedValues.slice().sort((a,b) => a-b);
     const samples = profile.samples;
     const net = samples.length > 1 ? samples[samples.length - 1].elevationM - samples[0].elevationM : null;
 
@@ -280,12 +325,13 @@
     }
     return {
       points, intervals: s.intervals, scan: s, distanceM: s.distanceM,
-      elapsedSeconds, movingSeconds, stoppedSeconds,
+      totalSeconds, pauseSeconds, unlocatedPauseSeconds, elapsedSeconds, movingSeconds, stoppedSeconds, unknownSeconds,
       movingRatio: elapsedSeconds > 0 ? Math.min(1, movingSeconds / elapsedSeconds) : null,
       averageSpeed: movingSeconds > 0 ? s.distanceM / movingSeconds * 3.6 : 0,
       overallAverage: elapsedSeconds > 0 ? s.distanceM / elapsedSeconds * 3.6 : 0,
       maxSpeed: s.speedValues.reduce((m, v) => Math.max(m, v), 0),
-      medianSpeed: elevation.median(s.speedValues), p95Speed: quantile(s.speedValues, 0.95),
+      medianSpeed: sortedQuantile(speeds, 0.5), p90Speed: sortedQuantile(speeds, 0.90),
+      p95Speed: sortedQuantile(speeds, 0.95), p99Speed: sortedQuantile(speeds, 0.99),
       speedZones: zones, fastestKilometerSeconds: fastestKilometer(s.intervals),
       elevationProfile: profile, elevationGain: profile.gain, elevationLoss: profile.loss,
       elevationMin: profile.minimum, elevationMax: profile.maximum,
@@ -295,7 +341,7 @@
       gradeSamples: series.length, gradeDistribution: grades.distribution, gradeTerrain: grades.terrain,
       gradeDistanceM: grades.distanceM, longestClimb: grades.longestClimb,
       /* Höhengewinn je Fahrstunde (kein klassisches VAM, das nur Anstiege zählt). */
-      climbPerHour: movingSeconds > 0 ? profile.gain / (movingSeconds / 3600) : null,
+      climbPerHour: movingSeconds > 0 && profile.coveredM > 0 ? profile.gain / (movingSeconds / 3600) : null,
       maxFromStartM, straightDistanceM, routeStraightness,
       stops: stopStats(points, s.cls, pauses),
       rejected: s.rejected, gapSeconds: s.gapSeconds, stoppedGpsSeconds: s.stoppedGpsSeconds
