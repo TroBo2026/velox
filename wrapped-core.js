@@ -125,5 +125,5 @@
     const card={year,totalM:measured?totalM:null,longestM:longestM||null,activeMonths};
     return {card,rideCount,missing,longestName,previousTracks,newM,uncertainM,routes,discoveries};
   }
-  return {rideYear,analyzeYear};
+  return {rideYear,analyzeYear,xyz,coordinate};
 });
