@@ -7,11 +7,11 @@
 
 VELOX ist ein local-first Fahrrad-Tracker. Die Produktvision steht in [`docs/PRODUCT_VISION.md`](docs/PRODUCT_VISION.md). Dieses Repository enthält einen testbaren **Web-App-Prototyp (PWA) für iPhone und iPad** sowie ein vorbereitetes **natives SwiftUI-Projekt** (`ios/`).
 
-**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0151) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
+**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0160) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
 
 ---
 
-## Aktueller Stand – Version 0.15.1
+## Aktueller Stand – Version 0.16.0
 
 Der Diagnoseexport einer einzelnen Tour enthält die gespeicherte Quelle und den ausgewählten Rechenversuch. Das Beispiel ist vollständig synthetisch. [Rechenvertrag und lokales Lesen](docs/ANALYSIS_SPEC.md#diagnose-json-revision-2) · [JSON-Schema](docs/diagnostics-export.schema.json) · [Beispieldatei](tests/fixtures/diagnostics-synthetic.json) · [Geräte- und Messplan](docs/VALIDATION.md)
 
@@ -24,6 +24,8 @@ Der Diagnoseexport einer einzelnen Tour enthält die gespeicherte Quelle und den
 - Sensorstatus in der Live-Ansicht: GPS-Höhe, Barometerverfügbarkeit und tatsächlich verwendete Höhenquelle.
 
 ### Auswertung
+
+Unter **Statistiken** lassen sich Zeiträume und Kalendergruppen wählen. Ein Balken zeigt die Einzelwerte des Zeitraums, der Tourenvergleich öffnet die gewünschte Aktivität. Im Tourdetail verbindet die Aktivitätsanalyse Messkurven, Zeit-/Distanzachse und Karte. Die erweiterten Kennzahlen erklären unter anderem gestütztes Tempo, Kilometerstreuung und VAM. [Rechenvertrag für Analytics](docs/ANALYSIS_SPEC.md#phase-4--analytics)
 - Tourenanalyse: Distanz, Fahrzeit, Standzeit, Durchschnitts- und Maximaltempo, Auf- und Abstieg, höchster/tiefster Punkt, durchschnittliche und steilste Steigung, steilste Abfahrt.
 - Nach dem Speichern öffnet sich die Tour mit Strecke, Fahrtdauer von Start bis Ende (einschließlich Pausen) und Ø-Tempo während der Bewegung. Ein Tipp ins Tempoprofil markiert den zugehörigen GPS-Punkt auf der Online- oder Offline-Karte.
 - Geglättetes Geschwindigkeitsprofil, Höhenprofil und Steigungsprofil in jeder Tour-Detailansicht; GPS-Lücken werden nicht überbrückt.
@@ -133,7 +135,7 @@ Empfohlene Cloudflare-Pages-Einstellungen:
 
 Nach erfolgreichem Deployment die HTTPS-Adresse auf dem iPhone in Safari öffnen und den Standortzugriff erlauben. Optional über Safari → Teilen → Zum Home-Bildschirm hinzufügen.
 
-**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v50`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
+**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v51`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
 
 ## Entwicklung und Tests
 
@@ -198,6 +200,8 @@ Die zentrale Roadmap führt die Phasen 0–7, bestehende Funktionen, offene Aufg
 ---
 
 ## Versionsverlauf
+
+**0.16.0** – Kalenderanalyse, Tourenvergleich, interaktive Profile und getrennte Auswertung von Anstiegen und Abfahrten.
 
 **0.15.1** – Dokumentiertes Diagnose-JSON mit nachvollziehbaren Segmenten und Kennzahlen, präzisere Replay-Pausengrenzen und Validierungsplan.
 
