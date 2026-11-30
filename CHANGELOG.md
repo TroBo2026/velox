@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.0 – Persönliches Streckennetz
+
+Explorer baut aus archivierten Bewegungsintervallen ein lokales, richtungsunabhängiges Wegenetz. Eine Offlinekarte zeigt neue, bekannte und unklare Wege, Befahrungen und Entdeckungszeitpunkte. Der zeitliche Kartenaufbau und die Zeitraumstatistik verwenden denselben Netzstand. Das IndexedDB-Upgrade ergänzt einen Speicher für abgeleitete Daten.
+
 ## 0.16.0 – VELOX Analytics
 
 Das Archiv gruppiert abgeschlossene Fahrten nach lokalen Kalendertagen, Wochen, Monaten oder Jahren und vergleicht Aktivitäten in einem frei wählbaren Zeitraum. Im Tourdetail lassen sich Messverläufe zoomen und mit der lokalen Streckenkarte untersuchen. Neu sind unter anderem gestütztes Höchsttempo, Streuung der Kilometerzeiten, getrennte Anstiege und Abfahrten, VAM je Anstieg und die Stopp-Zeitachse. Die Auswertung benötigt keine zusätzliche Laufzeitbibliothek.

@@ -27,7 +27,7 @@ def open_detail(page):
 
 def stored(page, record_id=ride_id):
     return page.evaluate("""id => new Promise((resolve,reject) => {
-      const open = indexedDB.open("velox-local",1);
+      const open = indexedDB.open("velox-local");
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const db = open.result;

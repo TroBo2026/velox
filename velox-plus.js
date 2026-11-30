@@ -1,4 +1,4 @@
-/* VELOX Plus 0.16.0 — Wochenziel, Wochenüberblick und Aufzeichnungs-Puls.
+/* VELOX Plus 0.17.0 — Wochenziel, Wochenüberblick und Aufzeichnungs-Puls.
    Reine Zusatzdatei: liest nur vorhandene IndexedDB-Daten (wie analysis-pro.js) und verändert nie eine Tour.
    Browser: window.VELOXPlus · Node: module.exports (für tests/plus.test.js). */
 (function (root, factory) {
@@ -103,7 +103,7 @@
   }
   function readRides() {                          // gleiches Muster wie analysis-pro.js: nur lesen
     return new Promise((resolve, reject) => {
-      const request = root.indexedDB.open(DB_NAME, 1);
+      const request = root.indexedDB.open(DB_NAME);
       request.onupgradeneeded = () => { const d = request.result; if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: "id" }); };
       request.onerror = () => reject(request.error || new Error("Tourdatenbank nicht erreichbar."));
       request.onsuccess = () => {
@@ -189,5 +189,5 @@
     else mount();
   }
 
-  return { weekStart, weeklyBuckets, streakWeeks, goalProgress, normalizeGoal, ringSvg, barsSvg, start, version: "0.16.0" };
+  return { weekStart, weeklyBuckets, streakWeeks, goalProgress, normalizeGoal, ringSvg, barsSvg, start, version: "0.17.0" };
 });

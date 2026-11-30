@@ -1,4 +1,4 @@
-/* VELOX 0.16.0 — local-first cycling tracker */
+/* VELOX 0.17.0 — local-first cycling tracker */
 (() => {
   "use strict";
   if(!window.VELOXCore||!window.VELOXCharts){
@@ -7,9 +7,9 @@
     return;
   }
   const DB_NAME = "velox-local";
-  const DB_VERSION = 1;
+  const DB_VERSION = window.VELOXStorage.version;
   const STORE = "rides";
-  const APP_VERSION = "0.16.0";
+  const APP_VERSION = "0.17.0";
   const Core = window.VELOXCore;
   const Charts = window.VELOXCharts;
   const $ = (id) => document.getElementById(id);
@@ -32,6 +32,7 @@
   let detailHoverMarker = null;
   let detailRows = [];
   let lastDetailRide = null;
+  let localDetailId=null;
   let detailSegments = [];
   let offlineProjection = null;
   let selectedSpeedRow = null;
@@ -92,13 +93,16 @@
     return new Promise((resolve,reject)=>{
       if(!("indexedDB" in window)){reject(new Error("Dieser Browser unterstützt keine lokale Datenbank."));return;}
       const req=indexedDB.open(DB_NAME,DB_VERSION);
-      req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains(STORE))d.createObjectStore(STORE,{keyPath:"id"});};
-      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+      req.onupgradeneeded=()=>window.VELOXStorage.upgrade(req.result);
+      req.onblocked=()=>showToast("Bitte ältere VELOX-Tabs schließen, damit das Archiv geöffnet werden kann.");
+      req.onsuccess=()=>{const database=req.result;database.onversionchange=()=>database.close();resolve(database);};req.onerror=()=>reject(req.error);
     });
   }
   function dbRequest(mode,action,value){
     return new Promise((resolve,reject)=>{
-      const tx=db.transaction(STORE,mode),store=tx.objectStore(STORE);
+      const dirty=action==="delete" || action==="clear" || (action==="put" && value.status==="completed");
+      const tx=db.transaction(dirty?[STORE,"explorer"]:STORE,mode),store=tx.objectStore(STORE);
+      if(dirty)window.VELOXStorage.changed(tx,action==="delete" || action==="clear");
       let req,result,settled=false;
       if(action==="all")req=store.getAll();
       if(action==="put")req=store.put(value);
@@ -107,7 +111,7 @@
       const fail=error=>{if(!settled){settled=true;reject(error||new Error("IndexedDB-Transaktion fehlgeschlagen."));}};
       req.onsuccess=()=>{result=req.result;};
       req.onerror=()=>fail(req.error);
-      tx.oncomplete=()=>{if(!settled){settled=true;resolve(result);}};
+      tx.oncomplete=()=>{if(!settled){settled=true;if(dirty)window.VELOXExplorerView?.changed();resolve(result);}};
       tx.onerror=()=>fail(tx.error);
       tx.onabort=()=>fail(tx.error||new Error("IndexedDB-Transaktion abgebrochen."));
     });
@@ -116,7 +120,7 @@
   // deleted ride or replace an edit made after the preview was opened.
   function editArchivedRide(expected, changes) {
     return new Promise((resolve,reject)=>{
-      const tx=db.transaction(STORE,"readwrite"), store=tx.objectStore(STORE);
+      const tx=db.transaction([STORE,"explorer"],"readwrite"), store=tx.objectStore(STORE);
       let conflict=false;
       const read=store.get(expected.id);
       read.onsuccess=()=>{
@@ -125,19 +129,21 @@
           tx.abort();
           return;
         }
+        window.VELOXStorage.changed(tx,true);
         store.put({...read.result,...changes});
       };
-      tx.oncomplete=resolve;
+      tx.oncomplete=()=>{window.VELOXExplorerView?.changed();resolve();};
       tx.onabort=()=>reject(new Error(conflict?"Die Fahrt wurde zwischenzeitlich geändert oder gelöscht.":"Änderung konnte nicht gespeichert werden."));
-      tx.onerror=()=>reject(tx.error);
+      // onabort reports the final outcome, including errors from the derived store.
     });
   }
   function dbAddMany(records){
     return new Promise((resolve,reject)=>{
       if(!records.length){resolve();return;}
-      const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE);
+      const tx=db.transaction([STORE,"explorer"],"readwrite"),store=tx.objectStore(STORE);
+      window.VELOXStorage.changed(tx,false);
       records.forEach(record=>store.add(record));
-      tx.oncomplete=()=>resolve();
+      tx.oncomplete=()=>{window.VELOXExplorerView?.changed();resolve();};
       tx.onerror=()=>reject(tx.error||new Error("Import-Transaktion fehlgeschlagen."));
       tx.onabort=()=>reject(tx.error||new Error("Import-Transaktion abgebrochen."));
     });
@@ -255,13 +261,15 @@
   function setPage(page){
     if(currentPage==="wrapped"&&page!=="wrapped")window.VELOXYearView.leave();
     if(currentPage==="diagnostics"&&page!=="diagnostics")window.VELOXDiagView.leave();
+    if(currentPage==="explorer" && page!=="explorer")window.VELOXExplorerView.leave();
     currentPage=page;
     document.querySelectorAll(".page").forEach(el=>el.classList.toggle("active",el.id==="page-"+page));
     const navPage=page==="wrapped"?"settings":page;
     document.querySelectorAll(".nav-item").forEach(el=>el.classList.toggle("selected",el.dataset.page===navPage));
     if(page==="home"||page==="rides"||page==="stats"||page==="wrapped")refresh();
+    if(page==="explorer")window.VELOXExplorerView.open(id=>{localDetailId=id;openDetail(id);});
     if(page==="track"){ensureTrackMap();setTimeout(()=>{if(liveMap)liveMap.invalidateSize();},180);}
-    if(page==="stats")setTimeout(()=>renderPersonalMap(),180);
+    if(page==="stats" && $("personalBase")?.open)setTimeout(()=>renderPersonalMap(),180);
     window.scrollTo({top:0,behavior:"instant"});
   }
   document.addEventListener("click",e=>{
@@ -381,7 +389,7 @@
     if(detailMap){detailMap.remove();detailMap=null;detailHoverMarker=null;}
     offlineProjection=null;
     const routeSegments=detailSegments,first=routeSegments[0]?.[0];
-    if(first&&navigator.onLine&&window.L)detailMap=initMap("detailMap",[first.lat,first.lon]);
+    if(first&&localDetailId!==lastDetailRide?.id&&navigator.onLine&&window.L)detailMap=initMap("detailMap",[first.lat,first.lon]);
     if(!detailMap){
       offlineProjection=renderOfflineRoute("detailMap",routeSegments);
       setDetailHover(selectedSpeedRow);
@@ -547,6 +555,7 @@
   }
   async function renderPersonalMap(){
     personalRidesCache=await allRides();
+    if(currentPage!=="stats" || !$("personalBase").open)return;
     const points=personalRidesCache.flatMap(ride=>validRouteSegments(Array.isArray(ride.points)?ride.points:[],Core.ridePauses(ride)).flat());
     const box=$("personalMap");
     if(!points.length){
@@ -885,6 +894,7 @@
   /* ---------- Tourdetail & Grafiken ---------- */
   async function openDetail(id){
     const r=(await allRides()).find(x=>x.id===id);if(!r)return;
+    if(localDetailId!==r.id)localDetailId=null;
     lastDetailRide=r;
     const archived=r.status!=="recording"&&r.status!=="paused"&&r.id!==activeRide?.id;
     const c=calcRide(r),stops=c.stops,date=new Date(r.startedAt).toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",year:"numeric"}),startTime=new Date(r.startedAt).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}),endTime=Number.isFinite(r.endedAt)?new Date(r.endedAt).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"–",weather=r.weather||null;
@@ -930,7 +940,8 @@
       '<section class="ride-summary" aria-label="Fahrtübersicht">'+
       metric("Strecke",hasGps?fmt(c.distanceM/1000,2)+" km":"–")+
       metric("Fahrtdauer",duration)+metric("Ø in Bewegung",c.movingSeconds?fmt(c.averageSpeed)+" km/h":"–")+'</section>'+
-      '<section class="detail-route-section"><div class="detail-section-heading"><span class="eyebrow">DEINE STRECKE</span></div><div class="detail-map detail-map-primary" id="detailMap" role="img" aria-label="Karte der aufgezeichneten Strecke"></div><div class="detail-route-legend"><span>● Start</span><span>● Ziel</span><span>'+detailSegments.length+' GPS-Abschnitte</span></div></section>'+
+      '<section class="detail-route-section"><div class="detail-section-heading"><span class="eyebrow">DEINE STRECKE</span></div><div class="detail-map detail-map-primary" id="detailMap" role="img" aria-label="Karte der aufgezeichneten Strecke"></div><div class="detail-route-legend"><span>● Start</span><span>● Ziel</span><span>'+detailSegments.length+' GPS-Abschnitte</span></div>'+
+      (localDetailId===r.id?'<button class="map-tool-button" id="detailLoadTiles">Straßenkarte laden · Ausschnitt an OpenStreetMap senden</button>':'')+'</section>'+
       '<section class="panel detail-panel" id="activityAnalytics" aria-label="Interaktive Aktivitätsanalyse"></section>'+
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">'+"FAHRTEMPO"+'</span><h3>'+"Geschwindigkeit über die Strecke"+'</h3><div class="chart-box" id="speedChart"></div><div class="metric-grid detail-metrics">'+speedCards+'</div></div></section>'+
       '<section class="detail-section"><div class="panel detail-panel weather-panel"><span class="eyebrow">WETTER WÄHREND DIESER AKTIVITÄT</span><h3>'+(weather?escapeHtml(weather.condition||"Wetter erfasst"):"Keine Wetterangabe")+'</h3><div class="metric-grid detail-metrics">'+metric("Temperatur",weather&&Number.isFinite(weather.temperatureC)?fmt(weather.temperatureC,1)+" °C":"–")+metric("Niederschlag",weather&&Number.isFinite(weather.precipitationMm)?fmt(weather.precipitationMm,1)+" mm":"Nicht verfügbar")+metric("Bewölkung",weather&&Number.isFinite(weather.cloudCoverPct)?fmt(weather.cloudCoverPct,0)+" %":"Nicht verfügbar")+metric("Quelle",weather?escapeHtml(weather.sourceLabel||"Fahrerangabe"):"Keine Angabe")+'</div><p>'+(autoWeather?"Wetterdaten am nächstgelegenen Stundenwert und an einer repräsentativen GPS-Position der Aktivität.":"Wetterangabe für diese Aktivität; Temperatur ist eine ungefähre Angabe.")+'</p></div></section>'+
@@ -947,11 +958,18 @@
       '<div class="tracking-actions"><button class="secondary-button" id="renameRide">Umbenennen</button><button class="secondary-button" id="exportGpx">GPX exportieren</button><button class="danger-outline" id="deleteRide">Aktivität löschen</button></div>';
     setPage("detail");
     drawDetailMap();
+    if(localDetailId===r.id)$("detailLoadTiles").onclick=async()=>{
+      if(!navigator.onLine){showToast("Die Straßenkarte benötigt eine Internetverbindung.");return;}
+      const available=await ensureLeaflet();
+      if(available && currentPage==="detail" && lastDetailRide===r){
+        localDetailId=null;$("detailLoadTiles").hidden=true;drawDetailMap();
+      }
+    };
     window.VELOXAnalyticsView?.detail($("activityAnalytics"),r,c.engine,setDetailHover);
     renderElevation(c,hasHeightSpan);
     renderSpeedProfile(c);
     renderGradeProfile(c);
-    if(navigator.onLine&&!window.L)ensureLeaflet().then(restoreOnlineMaps);
+    if(localDetailId!==r.id&&navigator.onLine&&!window.L)ensureLeaflet().then(restoreOnlineMaps);
     renderSplitChart(c,1000);
     $("rideSplitLength").addEventListener("change",event=>renderSplitChart(c,Number(event.target.value)));
     if(archived)$("openDiagnostics").onclick=()=>{
@@ -1160,6 +1178,7 @@
   }
 
   /* ---------- Start & Ereignisse ---------- */
+  $("personalBase")?.addEventListener("toggle",()=>{if($("personalBase").open)renderPersonalMap();});
   $("mapDateFilter")?.addEventListener("change",()=>{renderMapRideFilters(selectedMapRides());updatePersonalMapLayers();});
   $("mapFit")?.addEventListener("click",fitPersonalMap);
   $("mapHeatToggle")?.addEventListener("click",()=>{personalHeatVisible=!personalHeatVisible;updatePersonalMapLayers();});
@@ -1254,12 +1273,12 @@
     catch(e){showToast("Lokale Datenbank konnte nicht geöffnet werden.");console.error(e);}
     requestPersistentStorage();
     if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
-    if(navigator.onLine)ensureTrackMap();
+    if(navigator.onLine && currentPage==="track")ensureTrackMap();
     else renderOfflineRoute("liveMap",[]);
     window.addEventListener("online",()=>{
       if(activeRide&&$("trackingStatus"))$("trackingStatus").textContent="Verbindung wieder da · GPS-Aufzeichnung läuft lokal weiter";
-      if(currentPage==="detail")ensureLeaflet().then(restoreOnlineMaps);
-      else ensureTrackMap();
+      if(currentPage==="detail" && localDetailId!==lastDetailRide?.id)ensureLeaflet().then(restoreOnlineMaps);
+      else if(currentPage==="track")ensureTrackMap();
     });
     window.addEventListener("offline",()=>{
       if(currentPage==="detail"&&detailMap)drawDetailMap();
