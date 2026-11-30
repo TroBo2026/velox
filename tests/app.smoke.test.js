@@ -22,13 +22,13 @@ const sb={document:doc,navigator:{onLine:false,geolocation:{watchPosition:(ok,er
  isSecureContext:true,scrollTo(){},addEventListener(){},console,setTimeout,clearTimeout,Date,Math,JSON,Number,String,Array,Object,Map,Set,Promise,Blob:class{},URL,Error,
  indexedDB:{open(){const req={};const db={objectStoreNames:{contains:()=>true},createObjectStore(){},close(){},
   transaction(){const tx={};const mk=fn=>{const r={};setTimeout(()=>{r.result=fn();r.onsuccess&&r.onsuccess()},0);return r};
-   tx.objectStore=()=>({get:id=>mk(()=>data.get(id)),getAll:()=>mk(()=>[...data.values()].map(v=>JSON.parse(JSON.stringify(v)))),put:v=>mk(()=>{data.set(v.id,JSON.parse(JSON.stringify(v)));return v.id}),add:v=>mk(()=>{if(data.has(v.id)){tx.error=new Error("ConstraintError");tx.onerror?.();return;}data.set(v.id,v)}),delete:id=>mk(()=>{data.delete(id)}),clear:()=>mk(()=>data.clear())});
+   tx.objectStore=name=>name==="explorer"?{get:()=>mk(()=>0),put:()=>mk(()=>0),delete:()=>mk(()=>0)}:({get:id=>mk(()=>data.get(id)),getAll:()=>mk(()=>[...data.values()].map(v=>JSON.parse(JSON.stringify(v)))),put:v=>mk(()=>{data.set(v.id,JSON.parse(JSON.stringify(v)));return v.id}),add:v=>mk(()=>{if(data.has(v.id)){tx.error=new Error("ConstraintError");tx.onerror?.();return;}data.set(v.id,v)}),delete:id=>mk(()=>{data.delete(id)}),clear:()=>mk(()=>data.clear())});
    setTimeout(()=>tx.oncomplete&&tx.oncomplete(),8);return tx}};
   setTimeout(()=>{req.result=db;req.onsuccess&&req.onsuccess()},0);return req}},
  localStorage:{getItem:()=>null,setItem(){}}};
 sb.window=sb;sb.self=sb;sb.requestAnimationFrame=f=>setTimeout(f,0);
 const ctx=vm.createContext(sb);
-for(const f of["gps-source.js","sensor-core.js","elevation-core.js","ride-core.js","analytics-core.js","charts.js","wrapped-core.js","wrapped-view.js","app.js","analysis-pro.js"])vm.runInContext(fs.readFileSync(R+f,"utf8"),ctx,{filename:f});
+for(const f of["explorer-storage.js","gps-source.js","sensor-core.js","elevation-core.js","ride-core.js","analytics-core.js","charts.js","wrapped-core.js","wrapped-view.js","app.js","analysis-pro.js"])vm.runInContext(fs.readFileSync(R+f,"utf8"),ctx,{filename:f});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.log("  ✓",m)};
 (async()=>{

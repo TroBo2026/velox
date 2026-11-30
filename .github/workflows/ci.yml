@@ -47,6 +47,12 @@ jobs:
         run: node tests/analysis-contract.test.js
       - name: Run versioned data engine tests
         run: node --test tests/data-engine.test.js
+      - name: Test local Explorer geometry and archive updates
+        run: |
+          node --check explorer-view.js
+          node --check explorer-worker.js
+          node --check explorer-storage.js
+          node --test tests/explorer.test.js
       - name: Run analytics metrics, calendar and profile tests
         run: node --test tests/analytics.test.js
       - name: Run diagnostics, replay and export tests
