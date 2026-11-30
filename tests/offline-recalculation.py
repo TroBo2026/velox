@@ -97,10 +97,12 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
         points, observations = [], []
         for i in range(5000):
             t = start + 1000 * i + (60000 if i >= 2500 else 0)
-            lon = i / 40000
+            motion = i - min(30, max(0, i - 60))
+            lon = motion / 40000
+            alt = 100 + abs(motion % 400 - 200) / 5
             points.append(dict(t=t, lat=0, lon=lon, accuracy=6, speed=3))
-            gps = dict(latitude=0, longitude=lon, altitude=None, accuracy=6,
-                       altitudeAccuracy=None, heading=None, speed=3)
+            gps = dict(latitude=0, longitude=lon, altitude=alt, accuracy=6,
+                       altitudeAccuracy=3, heading=None, speed=0 if 60<i<=90 else 3)
             observations.append(dict(sequence=i, timestamp=None if i==15 else t, receivedAt=t+5, state="recording",
                                      gps=gps, nativeSample=None))
         synthetic = dict(id="offline-diag-test", name="Synthetischer Diagnosetest", startedAt=start,
@@ -161,7 +163,53 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
         assert before==stored(page,synthetic["id"])
         assert not [url for url in requests if url.startswith(("http:", "https:"))], requests
         page.locator("#diag-back").click()
+        page.locator("#page-detail.active #activityAnalytics").wait_for()
+        # Analytics uses the same saved version, offline, at phone and tablet widths.
+        page.locator('[data-page="stats"]').first.evaluate("el => el.click()")
+        page.locator("#analyticsHistory .analytics-bar").first.wait_for()
+        for width in [390, 820]:
+            page.set_viewport_size({"width":width, "height":844})
+            assert page.locator("#analyticsBoard").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+        page.set_viewport_size({"width":390, "height":844})
+        for grouping in ["day","week","month","year"]:
+            page.locator("#analyticsGroup").select_option(grouping)
+            page.locator("#analyticsHistory .analytics-bar").first.click()
+            assert "Fahrten" in page.locator("#analyticsHistory [role=status]").inner_text()
+        page.locator("#analyticsPeriod").select_option("custom")
+        page.locator("#analyticsStart").fill("2099-01-01")
+        page.locator("#analyticsEnd").fill("2099-01-02")
+        assert "Keine abgeschlossenen" in page.locator("#analyticsHistory").inner_text()
+        page.locator("#analyticsPeriod").select_option("all")
+        page.locator("#analyticsMetric").select_option("gainM")
+        page.locator("#analyticsCompare").locator("..").locator("summary").click()
+        page.locator("#analyticsCompare button",has_text=synthetic["name"]).click()
+        assert page.locator("#vxProRide").input_value()==synthetic["id"]
+        page.locator("#analyticsA").select_option(synthetic["id"])
+        page.locator("#analyticsB").select_option(ride_id)
+        assert page.locator("#analyticsPair tbody tr").count()>=8
+        assert synthetic["name"] in page.locator("#analyticsPair thead").inner_text()
+        page.locator("#analyticsAdvanced summary").click()
+        page.wait_for_function('document.querySelector("#vxProResult").textContent.includes("GPS-Datenprüfung")')
+        page.locator("#analyticsOpen").click()
+        page.locator("#ax-plot svg").wait_for()
+        for mode in ["height","grade","distance","gain","hill","accuracy","speed"]:
+            page.locator("#ax-mode").select_option(mode)
+            chart=page.locator("#ax-plot svg")
+            chart.focus()
+            chart.press("ArrowRight")
+            assert page.locator("#ax-plot .vx-tip").is_visible(), mode
+            assert page.locator("#detailMap .offline-selection").get_attribute("visibility")=="visible", mode
+        page.locator("#ax-axis").select_option("time")
+        page.locator("#ax-zoom").select_option("4")
+        page.locator("#ax-pan").fill("30")
+        assert "min" in page.locator("#ax-plot svg").text_content()
+        for mode in ["zones","times","stops","splits","coverage","intervals"]:
+            page.locator("#ax-mode").select_option(mode)
+            page.locator("#ax-plot button").first.click()
+            assert page.locator("#ax-info").inner_text(), mode
+        assert page.locator("#activityAnalytics").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+        assert before==stored(page,synthetic["id"])
         assert not errors, errors
         browser.close()
     server.shutdown()
-print("Offline import/reload, preview, transaction abort, apply, stale tab, undo and 5000-point mobile diagnostics/replay/exports passed.")
+print("Offline import/reload, preview, transaction abort, apply, stale tab, undo and 5000-point mobile diagnostics, analytics profiles, calendar filters, comparison, chart/map selection and exports passed.")

@@ -1,4 +1,4 @@
-/* VELOX 0.15.1 — local-first cycling tracker */
+/* VELOX 0.16.0 — local-first cycling tracker */
 (() => {
   "use strict";
   if(!window.VELOXCore||!window.VELOXCharts){
@@ -9,7 +9,7 @@
   const DB_NAME = "velox-local";
   const DB_VERSION = 1;
   const STORE = "rides";
-  const APP_VERSION = "0.15.1";
+  const APP_VERSION = "0.16.0";
   const Core = window.VELOXCore;
   const Charts = window.VELOXCharts;
   const $ = (id) => document.getElementById(id);
@@ -160,9 +160,10 @@
     zones.forEach(zone=>zone.percent=total?zone.seconds/total*100:0);return zones;
   }
   function computeRide(ride){
-    const c=Core.calcRide(ride,{
+    const engine=Core.calcRide(ride,{
       now:ride===activeRide?Date.now():undefined
     });
+    const c={...engine,engine};
     c.speedZones=speedZoneStats(c.intervals);
     c.movingRatio=c.movingRatio===null?0:c.movingRatio*100;
     c.medianSpeed=c.medianSpeed||0;
@@ -437,18 +438,25 @@
   }
   async function refresh(){
     const rides=await allRides();let distance=0,time=0,elev=0;
-    rides.forEach(r=>{const c=calcRide(r);distance+=c.distanceM;time+=c.movingSeconds;elev+=c.elevationGain;});
+    const entries=[];
+    for(const ride of rides){
+      const c=calcRide(ride);
+      distance+=c.distanceM;time+=c.movingSeconds;elev+=c.elevationGain;
+      if(ride.status!=="paused" && ride.status!=="recording")entries.push({ride,calc:c.engine});
+    }
     $("totalDistance").innerHTML=fmt(distance/1000)+" <small>km</small>";
     $("totalTime").innerHTML=fmt(time/3600,1)+" <small>h</small>";
     $("totalElevation").innerHTML=Math.round(elev)+" <small>m</small>";
     $("totalRides").textContent=rides.length;
-    $("statsDistance").innerHTML=fmt(distance/1000)+" <small>km</small>";
-    $("statsTime").innerHTML=fmt(time/3600)+" <small>h</small>";
-    $("statsElevation").innerHTML=Math.round(elev)+" <small>m</small>";
-    $("statsAverageDistance").innerHTML=fmt(rides.length?distance/1000/rides.length:0)+" <small>km</small>";
+    const summary=window.VELOXAnalytics.aggregate(entries);
+    $("statsDistance").innerHTML=summary.positioned?fmt(summary.distanceM/1000)+" <small>km</small>":"–";
+    $("statsTime").innerHTML=summary.positioned?fmt(summary.movingSeconds/3600)+" <small>h</small>":"–";
+    $("statsElevation").innerHTML=summary.covered?Math.round(summary.gainM)+" <small>m</small>":"–";
+    $("statsAverageDistance").innerHTML=summary.positioned?fmt(summary.averageDistanceM/1000)+" <small>km</small>":"–";
     renderRideList($("recentRides"),rides.slice(0,3));renderRideList($("allRides"),rides);
-    renderRideComparison(rides.slice(0,3));
+    renderRideComparison(entries.slice(0,3).map(e=>e.ride));
     updateBackupHint(rides.length);
+    if(currentPage==="stats")window.VELOXProAnalysis?.dashboard(entries,openDetail,refresh,renderRideComparison);
     if(currentPage==="wrapped"){
       window.VELOXYearView.render(rides,ensureLeaflet);
       renderWrapped(rides);
@@ -457,8 +465,8 @@
   function hasElevationSpan(profile){
     return profile.samples.some((sample,i,rows)=>i>0&&sample.segment===rows[i-1].segment&&sample.distanceM>rows[i-1].distanceM);
   }
-  function renderRideComparison(rides){
-    const host=$("rideComparison");if(!host)return;
+  function renderRideComparison(rides,host=$("rideComparison")){
+    if(!host)return;
     if(rides.length<2){host.innerHTML='<p class="small-note">Mindestens zwei gespeicherte Aktivitäten erforderlich. Deine Aktivitäten bleiben lokal auf diesem Gerät.</p>';return;}
     const columns=rides.map(ride=>({ride,calc:calcRide(ride)}));
     const rows=[
@@ -471,9 +479,9 @@
       ["Höchster Punkt",c=>c.elevationMax===null?"–":Math.round(c.elevationMax)+" m"],
       ["Ø Steigung",c=>c.gradeSamples?fmt(c.gradeAverage)+" %":"–"]
     ];
-    const header='<div class="comparison-scroll"><table class="comparison-table"><thead><tr><th>Messwert</th>'+columns.map(({ride})=>'<th>'+escapeHtml(new Date(ride.startedAt).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"}))+'</th>').join("")+'</tr></thead><tbody>';
+    const header='<div class="comparison-scroll"><table class="comparison-table"><thead><tr><th>Messwert</th>'+columns.map(({ride})=>'<th>'+escapeHtml(ride.name||'Fahrradtour')+' · '+escapeHtml(new Date(ride.startedAt).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"}))+'</th>').join("")+'</tr></thead><tbody>';
     const body=rows.map(([label,format])=>'<tr><th>'+label+'</th>'+columns.map(({ride,calc})=>'<td>'+format(calc,ride)+'</td>').join("")+'</tr>').join("");
-    host.innerHTML=header+body+'</tbody></table></div><p class="small-note">Verglichen werden die letzten '+columns.length+' gespeicherten Aktivitäten. Nur tatsächlich vorhandene GPS-Daten werden berücksichtigt.</p>';
+    host.innerHTML=header+body+'</tbody></table></div><p class="small-note">Verglichen werden '+columns.length+' gespeicherten Aktivitäten. Nur tatsächlich vorhandene GPS-Daten werden berücksichtigt.</p>';
   }
   function selectedMapRides(){
     const filter=$("mapDateFilter")?.value||"all",now=Date.now();
@@ -923,6 +931,7 @@
       metric("Strecke",hasGps?fmt(c.distanceM/1000,2)+" km":"–")+
       metric("Fahrtdauer",duration)+metric("Ø in Bewegung",c.movingSeconds?fmt(c.averageSpeed)+" km/h":"–")+'</section>'+
       '<section class="detail-route-section"><div class="detail-section-heading"><span class="eyebrow">DEINE STRECKE</span></div><div class="detail-map detail-map-primary" id="detailMap" role="img" aria-label="Karte der aufgezeichneten Strecke"></div><div class="detail-route-legend"><span>● Start</span><span>● Ziel</span><span>'+detailSegments.length+' GPS-Abschnitte</span></div></section>'+
+      '<section class="panel detail-panel" id="activityAnalytics" aria-label="Interaktive Aktivitätsanalyse"></section>'+
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">'+"FAHRTEMPO"+'</span><h3>'+"Geschwindigkeit über die Strecke"+'</h3><div class="chart-box" id="speedChart"></div><div class="metric-grid detail-metrics">'+speedCards+'</div></div></section>'+
       '<section class="detail-section"><div class="panel detail-panel weather-panel"><span class="eyebrow">WETTER WÄHREND DIESER AKTIVITÄT</span><h3>'+(weather?escapeHtml(weather.condition||"Wetter erfasst"):"Keine Wetterangabe")+'</h3><div class="metric-grid detail-metrics">'+metric("Temperatur",weather&&Number.isFinite(weather.temperatureC)?fmt(weather.temperatureC,1)+" °C":"–")+metric("Niederschlag",weather&&Number.isFinite(weather.precipitationMm)?fmt(weather.precipitationMm,1)+" mm":"Nicht verfügbar")+metric("Bewölkung",weather&&Number.isFinite(weather.cloudCoverPct)?fmt(weather.cloudCoverPct,0)+" %":"Nicht verfügbar")+metric("Quelle",weather?escapeHtml(weather.sourceLabel||"Fahrerangabe"):"Keine Angabe")+'</div><p>'+(autoWeather?"Wetterdaten am nächstgelegenen Stundenwert und an einer repräsentativen GPS-Position der Aktivität.":"Wetterangabe für diese Aktivität; Temperatur ist eine ungefähre Angabe.")+'</p></div></section>'+
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">HÖHENPROFIL</span><h3>Höhenverlauf</h3><div class="chart-box" id="elevationChart"></div><p>Profilabdeckung: '+(c.distanceM?fmt(100*c.elevationProfile.coveredM/c.distanceM,0)+" % der gewerteten Strecke":"–")+'. GPS-Höhenqualität: '+gpsQuality+' · '+accuracyNote+'. Höhenmeter werden gefiltert und nicht als Barometer-Messung ausgegeben.</p></div></section>'+
@@ -938,6 +947,7 @@
       '<div class="tracking-actions"><button class="secondary-button" id="renameRide">Umbenennen</button><button class="secondary-button" id="exportGpx">GPX exportieren</button><button class="danger-outline" id="deleteRide">Aktivität löschen</button></div>';
     setPage("detail");
     drawDetailMap();
+    window.VELOXAnalyticsView?.detail($("activityAnalytics"),r,c.engine,setDetailHover);
     renderElevation(c,hasHeightSpan);
     renderSpeedProfile(c);
     renderGradeProfile(c);

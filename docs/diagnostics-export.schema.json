@@ -316,9 +316,25 @@
       },
       "required": ["gradeAverage", "gradeMin", "gradeMax", "gradeSeries", "gradeDistanceM", "gradeTerrain", "gradeDistribution", "gradeBands", "longestClimb"]
     },
+    "activity": {
+      "type": "object",
+      "properties": {
+        "supportedKmh": {"type": ["number", "null"]},
+        "paceSeconds": {"type": ["number", "null"]},
+        "variation": {"type": ["number", "null"]},
+        "detour": {"type": ["number", "null"]},
+        "meanStopSeconds": {"type": ["number", "null"]},
+        "upGrade": {"type": ["number", "null"]},
+        "downGrade": {"type": ["number", "null"]},
+        "loop": {"type": ["boolean", "null"]},
+        "hills": {"type": "array", "items": {"type": "object", "properties": {"startM": {"type": "number"}, "endM": {"type": "number"}, "distanceM": {"type": "number"}, "gainM": {"type": "number"}, "maxGrade": {"type": "number"}, "averageGrade": {"type": "number"}, "startMs": {"type": "number"}, "endMs": {"type": "number"}, "direction": {"enum": [1, -1]}, "segment": {"type": "integer", "minimum": 0}, "seconds": {"type": ["number", "null"]}, "vam": {"type": ["number", "null"]}}, "required": ["startM", "endM", "distanceM", "gainM", "maxGrade", "averageGrade", "startMs", "endMs", "direction", "segment", "seconds", "vam"]}}
+      },
+      "required": ["supportedKmh", "paceSeconds", "variation", "detour", "meanStopSeconds", "upGrade", "downGrade", "loop", "hills"]
+    },
     "metrics": {
       "type": "object",
       "properties": {
+        "activity": {"$ref": "#/$defs/activity"},
         "time": {"$ref": "#/$defs/time"},
         "speed": {"$ref": "#/$defs/speed"},
         "elevation": {"$ref": "#/$defs/elevation"},

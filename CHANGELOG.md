@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0 – VELOX Analytics
+
+Das Archiv gruppiert abgeschlossene Fahrten nach lokalen Kalendertagen, Wochen, Monaten oder Jahren und vergleicht Aktivitäten in einem frei wählbaren Zeitraum. Im Tourdetail lassen sich Messverläufe zoomen und mit der lokalen Streckenkarte untersuchen. Neu sind unter anderem gestütztes Höchsttempo, Streuung der Kilometerzeiten, getrennte Anstiege und Abfahrten, VAM je Anstieg und die Stopp-Zeitachse. Die Auswertung benötigt keine zusätzliche Laufzeitbibliothek.
+
 ## 0.15.1 – Diagnoseexport und Validierung
 
 Der lokale JSON-Export enthält jetzt die Zeitbilanz, Geschwindigkeits- und Höhenstatistik, Streckensegmente, Lückengrenzen, Qualitätskennzahlen und Kilometerabschnitte des ausgewählten Versuchs. Das Schema und ein synthetischer Export liegen im Repository. Im Replay beginnt eine Pause exakt am gespeicherten Zeitpunkt. Bei einem manuell gewählten Fix ohne Sensorzeit kennzeichnet die Anzeige den fehlenden Zeitpunkt. Der praktische Geräte- und Vergleichsplan steht in [docs/VALIDATION.md](docs/VALIDATION.md).

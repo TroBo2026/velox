@@ -100,8 +100,9 @@
   }
 
   /* Zickzack-Filter: zählt nur Bewegungen, die vom letzten Extrem mindestens `thr` abweichen. */
-  function zigzag(values, thr) {
+  function zigzag(values, thr, onGain) {
     let gain = 0, loss = 0;
+    if (onGain && values.length) onGain(0, 0);
     if (values.length < 2) return { gain, loss };
     let dir = 0, pivot = values[0], ext = values[0], lo = values[0], hi = values[0];
     for (let i = 1; i < values.length; i++) {
@@ -118,6 +119,7 @@
         if (v < ext) ext = v;
         else if (v - ext >= thr) { loss += pivot - ext; pivot = ext; dir = 1; ext = v; }
       }
+      if (onGain) onGain(i, gain + (dir === 1 ? ext - pivot : 0));
     }
     if (dir === 1) gain += ext - pivot; else if (dir === -1) loss += pivot - ext;
     return { gain, loss };

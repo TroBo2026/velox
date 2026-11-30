@@ -38,7 +38,8 @@
     if (!rows.length) { box.innerHTML = '<div class="empty-state">' + esc(cfg.emptyText || "Nicht genügend Daten.") + "</div>"; return null; }
     const W = Math.max(240, Math.min(640, box.clientWidth || 640)), H = cfg.height || 200, L = 46, R = 16, T = 22, B = 26, pw = W - L - R, ph = H - T - B;
     const id = "vx" + (++uid), zeroBase = cfg.baseline === "zero";
-    const xMax = Math.max(1, cfg.xMax || rows[rows.length - 1].x);
+    const xMin = cfg.xMin ?? 0, xMax = Math.max(xMin + 1, cfg.xMax ?? rows[rows.length - 1].x);
+    const axisScale = cfg.axisScale ?? 1000, axisUnit = cfg.axisUnit ?? "km";
     let yLo = Infinity, yHi = -Infinity;
     rows.forEach((r) => { if (r.y < yLo) yLo = r.y; if (r.y > yHi) yHi = r.y; });
     if (finite(cfg.reference)) { yLo = Math.min(yLo, cfg.reference); yHi = Math.max(yHi, cfg.reference); }
@@ -49,7 +50,7 @@
     const yStep = niceStep(yHi - yLo + pad * 2, 4);
     const yMin = cfg.yMin !== undefined && !zeroBase && cfg.snapMin ? cfg.yMin : Math.floor((yLo - pad) / yStep) * yStep;
     const yMax = Math.ceil((yHi + pad) / yStep) * yStep;
-    const xFor = (v) => L + v / xMax * pw, yFor = (v) => T + (yMax - v) / (yMax - yMin) * ph;
+    const xFor = (v) => L + (v - xMin) / (xMax - xMin) * pw, yFor = (v) => T + (yMax - v) / (yMax - yMin) * ph;
     const base = zeroBase ? yFor(0) : T + ph;
     const yFmt = cfg.yFormat || ((v) => fmt(v, 0));
 
@@ -58,12 +59,12 @@
       const y = yFor(v);
       grid += '<line class="vx-grid" x1="' + L + '" y1="' + y.toFixed(1) + '" x2="' + (W - R) + '" y2="' + y.toFixed(1) + '"/><text class="vx-axis-label" x="' + (L - 6) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + yFmt(v) + "</text>";
     }
-    const kmMax = xMax / 1000, kmStep = niceStep(kmMax, Math.max(2, Math.floor(pw / 62)));
+    const axisMax = xMax / axisScale, kmStep = niceStep((xMax-xMin)/axisScale, Math.max(2, Math.floor(pw / 62)));
     const kmDigits = Math.max(0, Math.ceil(-Math.log10(kmStep)));
     let xTicks = "";
-    for (let k = 0; k <= kmMax + 1e-9; k += kmStep) {
-      const x = xFor(k * 1000);
-      xTicks += '<line class="vx-tick" x1="' + x.toFixed(1) + '" y1="' + (T + ph) + '" x2="' + x.toFixed(1) + '" y2="' + (T + ph + 4) + '"/><text class="vx-axis-label" x="' + x.toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle">' + fmt(k, kmDigits) + (k === 0 ? " km" : "") + "</text>";
+    for (let k = Math.ceil(xMin / axisScale / kmStep) * kmStep; k <= axisMax + 1e-9; k += kmStep) {
+      const x = xFor(k * axisScale);
+      xTicks += '<line class="vx-tick" x1="' + x.toFixed(1) + '" y1="' + (T + ph) + '" x2="' + x.toFixed(1) + '" y2="' + (T + ph + 4) + '"/><text class="vx-axis-label" x="' + x.toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle">' + fmt(k, kmDigits) + (" " + esc(axisUnit)) + "</text>";
     }
 
     const shown = thin(rows, cfg.maxPoints || 480);
@@ -141,7 +142,7 @@
     }
     const fromClient = (clientX) => {
       const rect = svg.getBoundingClientRect();
-      return nearestIndex(rows, ((clientX - rect.left) / rect.width * W - L) / pw * xMax);
+      return nearestIndex(rows, ((clientX - rect.left) / rect.width * W - L) / pw * (xMax - xMin) + xMin);
     };
     svg.addEventListener("pointerdown", (e) => { clearTimeout(hideTimer); showAt(fromClient(e.clientX)); });
     svg.addEventListener("pointermove", (e) => { if ((!cfg.keepSelection && e.pointerType === "mouse") || e.buttons) { clearTimeout(hideTimer); showAt(fromClient(e.clientX)); } });

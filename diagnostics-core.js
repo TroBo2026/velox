@@ -1,8 +1,8 @@
 /* Local inspection of a saved observation stream. Both lab runs use the same inputs. */
 (function(root,factory){
-  if(typeof module==="object" && module.exports) module.exports=factory(require("./ride-core"),require("./gps-source"));
-  else root.VELOXDiagnostics=factory(root.VELOXCore,root.VELOXSource);
-})(typeof self==="undefined"?this:self,function(Core,Source){
+  if(typeof module==="object" && module.exports) module.exports=factory(require("./ride-core"),require("./gps-source"),require("./analytics-core"));
+  else root.VELOXDiagnostics=factory(root.VELOXCore,root.VELOXSource,root.VELOXAnalytics);
+})(typeof self==="undefined"?this:self,function(Core,Source,Analytics){
   "use strict";
   const finite=Number.isFinite;
   const defaults=Object.freeze({maxGapSeconds:Core.FILTERS.maxGapSeconds,maxHorizontalAccuracyM:Core.FILTERS.maxHorizontalAccuracyM});
@@ -112,11 +112,13 @@
       const from=byPoint.get(first),to=byPoint.get(last);
       return {fromRow:from.i,toRow:to.i,startMs:from.time,endMs:to.time};
     }
-    const stops=model.stopEvents.map(e=>({...e,...bounds(e.fromIndex,e.toIndex)}));
+    const {split,stops:events,...activity}=Analytics.activity(a,model.stopEvents);
+    const stops=events.map(e=>({...e,...bounds(e.fromIndex,e.toIndex)}));
     const gaps=rows.filter(r=>r.gapS!==null).map(r=>({...bounds(r.pointIndex-1,r.pointIndex),durationS:r.gapS}));
     const trackSegments=segments(model).map(segment=>segment.map(r=>r.i));
     const pick=keys=>Object.fromEntries(keys.map(key=>[key,a[key]]));
     const metrics={
+      activity,
       time:pick(["totalSeconds","elapsedSeconds","pauseSeconds","unlocatedPauseSeconds","movingSeconds",
         "stoppedSeconds","stoppedGpsSeconds","gapSeconds","unknownSeconds","movingRatio"]),
       speed:{...pick(["medianSpeed","p90Speed","p95Speed","p99Speed","fastestKilometerSeconds"]),
@@ -127,7 +129,7 @@
         ...pick(["netElevationChange","elevationRange","climbPerHour"])},
       terrain:{gradeBands:Core.gradeBands(a.gradeSeries),...pick(["gradeAverage","gradeMin","gradeMax","gradeSeries","gradeDistanceM","gradeTerrain","gradeDistribution","longestClimb"])},
       geography:pick(["maxFromStartM","straightDistanceM","routeStraightness"]),
-      intervalQuality:Core.intervalQuality(a),intervalRejections:a.rejected,stopStatistics:a.stops,kilometers:Core.splits(a.intervals,1000),quality:a.quality
+      intervalQuality:Core.intervalQuality(a),intervalRejections:a.rejected,stopStatistics:a.stops,kilometers:split,quality:a.quality
     };
     return JSON.stringify({format:"velox-diagnostics",schema:1,revision:2,activeVersion:Core.versionOf(ride),
       version,parameters,ride,rows,stats,stops,summary:Core.summary(a),trackSegments,gaps,metrics},null,2);

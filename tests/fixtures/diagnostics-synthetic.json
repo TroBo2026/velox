@@ -812,10 +812,10 @@
       "fromIndex": 2,
       "toIndex": 3,
       "durationS": 12,
-      "fromRow": 3,
-      "toRow": 4,
       "startMs": 946684803000,
-      "endMs": 946684815000
+      "endMs": 946684815000,
+      "fromRow": 3,
+      "toRow": 4
     }
   ],
   "summary": {
@@ -855,6 +855,17 @@
     }
   ],
   "metrics": {
+    "activity": {
+      "supportedKmh": 14.399999999999993,
+      "paceSeconds": 250,
+      "variation": null,
+      "loop": null,
+      "detour": null,
+      "meanStopSeconds": 12,
+      "hills": [],
+      "upGrade": 7.964285714285711,
+      "downGrade": null
+    },
     "time": {
       "totalSeconds": 115,
       "elapsedSeconds": 110,
