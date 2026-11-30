@@ -53,3 +53,9 @@ Jede Zeile ist eine **offene Geräteprüfung**. Mindestens Safari-Tab und instal
 ## Automatisierter Kontrolllauf
 
 `node --test tests/*.test.js` prüft die deterministischen Rechen- und Anwendungsregeln. `python tests/validate-diagnostics-export.py` prüft lokal das JSON-Schema und die Beispieldatei. `python tests/offline-recalculation.py` verwendet lokales Chromium und Playwright für Offline-Neustart, Import, Vorschau/Rücknahme, Indexwahl, Karten- und Diagrammbedienung, Laborparameter, Replay und Downloads. Das Programm vergleicht die gespeicherte Fahrt vor und nach der Diagnose und beobachtet Netzanforderungen. Die Übergabe an eine Geräteprüfung benötigt einen anonymisierten Ergebnisbericht und eine nachvollziehbare Laufkennung.
+
+## Offene Feldreihe für das persönliche Streckennetz
+
+Eine freiwillige Messreihe kann einen kurzen Rundkurs mit unabhängig bekannter Weglänge, Gegenrichtung, Abzweig, Querung und zwei tatsächlich getrennten Parallelwegen verwenden. Die relevanten Teilstrecken vorab kennzeichnen, die Bedienung im Stand durchführen und keine privaten Start-/Zielorte ins Repository übernehmen. Varianten mit freier Sicht und Abschattung getrennt protokollieren. Mindestens drei Durchläufe je Richtung mit dokumentiertem Gerät, Gerätemontage, Explorer-Version und Genauigkeitsabdeckung vorsehen.
+
+Pro Referenzabschnitt bekannte, neue und ungeklärte Meter ausweisen. Falsch zusammengeführte Meter auf getrennten Wegen, falsch getrennte Meter auf derselben Strecke, Abweichung der einzigartigen Weglänge und Fehler der Befahrungszählung getrennt berichten. Ein hoher Anteil ungeklärter Meter kann eine geringe Fehlzuordnung vortäuschen. Die synthetischen Schwellen sind Ausgangswerte. Erst Messungen auf echten Geräten können zeigen, welche Trennschärfe am jeweiligen Ort erreichbar ist.
