@@ -232,14 +232,15 @@
     return items;
   }
 
-  function gradeStats(items) {
+  function gradeStats(items, sections) {
     const terrain = { uphill: 0, flat: 0, downhill: 0 };
     let weighted = 0, total = 0, max = null, min = null;
     let climb = null, pending = 0, best = null;
     const finish = () => {
-      if (climb && climb.distanceM >= GRADE.climbMinDistanceM && climb.gainM >= GRADE.climbMinGainM &&
-        (!best || climb.distanceM > best.distanceM)) {
-        best = { ...climb, averageGrade: climb.gainM / climb.distanceM * 100 };
+      if (climb && climb.distanceM >= GRADE.climbMinDistanceM && climb.gainM >= GRADE.climbMinGainM) {
+        const section = { ...climb, averageGrade: climb.gainM / climb.distanceM * 100 };
+        if (sections) sections.push(section);
+        if (!best || section.distanceM > best.distanceM) best = section;
       }
       climb = null; pending = 0;
     };
