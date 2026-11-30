@@ -107,7 +107,24 @@
       </section>
 
       <section class="page" id="page-stats">
-        <div class="page-title"><span class="eyebrow">AUSWERTUNG</span><h1>Statistiken</h1></div>
+        <div class="page-title"><span class="eyebrow">VELOX ANALYTICS</span><h1>Fahrtenanalyse</h1></div>
+        <section class="panel analytics-board" id="analyticsBoard" aria-label="Archiv im Zeitverlauf">
+          <div class="analytics-heading"><h2>Dein Fahrtenarchiv</h2><button class="map-tool-button" type="button" id="vxProRefresh">Aktualisieren</button></div>
+          <div class="analytics-controls">
+            <label>Zeitraum<select id="analyticsPeriod"><option value="all">Gesamtes Archiv</option><option value="day">Tag</option><option value="week">Kalenderwoche</option><option value="month">Monat</option><option value="year">Jahr</option><option value="custom">Eigener Zeitraum</option></select></label>
+            <label id="analyticsStartField" hidden>Bezugsdatum / Beginn<input type="date" id="analyticsStart"></label>
+            <label id="analyticsEndField" hidden>Bis einschließlich<input type="date" id="analyticsEnd"></label>
+          </div>
+          <div id="analyticsSummary"></div>
+          <div class="analytics-controls"><label>Entwicklung<select id="analyticsMetric"><option value="distanceM">Streckendistanz</option><option value="gainM">Höhengewinn</option><option value="movingSeconds">Bewegungszeit</option><option value="averageKmh">Ø Fahrtempo</option><option value="count">Anzahl Fahrten</option></select></label>
+            <label>Gruppieren nach<select id="analyticsGroup"><option value="day">Tag</option><option value="week">Woche</option><option value="month" selected>Monat</option><option value="year">Jahr</option></select></label></div>
+          <div id="analyticsHistory"></div>
+          <details><summary>Touren im Zeitraum vergleichen</summary><div id="analyticsCompare"></div>
+            <div class="analytics-controls"><label>Erste Tour<select id="analyticsA"></select></label><label>Zweite Tour<select id="analyticsB"></select></label></div><div id="analyticsPair"></div></details>
+          <div class="analytics-controls"><label>Aktivität<select id="vxProRide"></select></label><button id="analyticsOpen" class="secondary-button">Detailanalyse öffnen</button></div>
+          <details id="analyticsAdvanced"><summary>Erweiterte Statistik</summary><label class="split-control">Abschnittslänge<select id="vxProSplit"><option value="1">1 km</option><option value="5" selected>5 km</option><option value="10">10 km</option></select></label><div id="vxProResult"></div></details>
+        </section>
+        <details class="analytics-archive"><summary>Archivübersicht und letzte Touren</summary>
         <div class="metric-grid stats-grid">
           <article class="metric-card"><span>Distanz gesamt</span><strong id="statsDistance">0 <small>km</small></strong></article>
           <article class="metric-card"><span>Bewegungszeit gesamt</span><strong id="statsTime">0 <small>h</small></strong></article>
@@ -116,6 +133,7 @@
         </div>
         <div class="panel ride-comparison-panel"><span class="eyebrow">TOURENVERGLEICH</span><h3>Deine letzten Fahrradtouren</h3><div id="rideComparison"><p class="small-note">Mindestens zwei gespeicherte Aktivitäten erforderlich.</p></div></div>
 
+        </details>
         <div class="panel personal-map-panel"><span class="eyebrow">DEINE STRECKEN</span><h3>Persönliche Routenkarte</h3>
           <div class="map-toolbar"><label class="map-select-label">ZEITRAUM<select id="mapDateFilter" aria-label="Zeitraum der Routenkarte"><option value="all">Alle Fahrradtouren</option><option value="30">Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option><option value="year">Letztes Jahr</option></select></label><button class="map-tool-button" id="mapHeatToggle" type="button" aria-pressed="false">Dichte</button><button class="map-tool-button" id="mapFit" type="button">Alles zeigen</button></div>
           <div id="personalMap" class="detail-map"></div><div id="personalRideFilters" class="map-ride-filters" aria-label="Einzelne Fahrradtouren ein- oder ausblenden"></div>
@@ -143,8 +161,8 @@
         <div class="panel"><span class="eyebrow">SPEICHERSCHUTZ</span><p id="storageStatus">Wird geprüft …</p></div>
         <details class="panel more-info"><summary>Messwerte und Sensoren</summary><div class="more-info-body"><h4>GPS und Höhenprofil</h4><p>Distanz und Geschwindigkeit werden aus gültigen GPS-Positionen und Zeitstempeln berechnet. VELOX verwirft unplausible Sprünge, große Messlücken und ungeeignete Genauigkeitswerte. Stillstand wird zusätzlich über die vom iPhone gemeldete GPS-Geschwindigkeit erkannt, damit GPS-Rauschen an der Ampel keine Strecke erzeugt.</p><p>GPS-Höhenwerte schwanken stark. VELOX entfernt Ausreißer, glättet die Höhe über die Strecke (nicht über die Zeit), tastet sie alle 25 m ab und zählt Auf- und Abstieg erst ab einer Mindeständerung von etwa 2,5 bis 6 m, je nach gemeldeter Genauigkeit. Das Ergebnis bleibt eine Näherung, keine vermessene Höhenreferenz. Steigungen werden über mindestens 50 m Strecke berechnet.</p><h4>Barometer</h4><p>Safari stellt keinen verlässlichen Zugriff auf den iPhone-Drucksensor bereit. Die Web-App zeichnet deshalb keine nativen Barometerwerte auf. Die native iOS-Version soll Core Motion verwenden, sofern das Gerät den Sensor tatsächlich bereitstellt. Core Motion liefert zunächst relative Höhenänderung und Luftdruck, nicht automatisch die absolute Höhe über dem Meeresspiegel.</p><h4>Weitere Sensoren</h4><p>Kompass, Gyroskop, Beschleunigung, Herzfrequenz, Leistung, Trittfrequenz und Kalorien werden nur angezeigt, wenn eine passende echte Datenquelle vorhanden ist. Telefonbewegung allein ist keine verlässliche Messung der Fahrradbeschleunigung oder Schräglage.</p></div></details>
         <details class="panel more-info"><summary>Speicherung, Export und Datenschutz</summary><div class="more-info-body"><h4>Lokale Aktivitätsdaten</h4><p>Die Web-Version speichert Aktivitäten lokal im Browser in IndexedDB. VELOX besitzt keinen eigenen Aktivitätsserver und benötigt kein Konto. VELOX bittet den Browser um dauerhaften Speicher; ob iOS das zusagt, steht oben unter „Speicherschutz“. Vor dem Löschen von Browserdaten oder einer Neuinstallation solltest du unter „Daten exportieren“ eine JSON-Sicherung erstellen. Ab 14 Tagen ohne Sicherung erinnert dich die Startseite daran.</p><h4>Import</h4><p>Der JSON-v1-Import ergänzt Aktivitäten, ohne bestehende Datensätze zu überschreiben. Bei einer ID-Kollision wird die importierte Aktivität mit einer neuen ID gespeichert. GPX- und JSON-Dateien bleiben unabhängig von der späteren nativen App nutzbar.</p><h4>Karten und Wetter</h4><p>Kartenkacheln werden bei Bedarf von OpenStreetMap geladen, die Kartenbibliothek Leaflet von unpkg.com. Wetterdaten werden nur nach deiner Zustimmung mit Aktivitätsdatum und einer repräsentativen GPS-Position bei Open-Meteo abgefragt. Lehnst du ab, kannst du Angaben manuell ergänzen oder überspringen. Ohne Internetverbindung trägst du Wetter und Temperatur direkt nach der Aktivität selbst ein; nachträglich wird es nicht automatisch abgefragt.</p></div></details>
-        <details class="panel more-info"><summary>App-Version, Offline-Nutzung und Grenzen</summary><div class="more-info-body"><h4>Web-/PWA-Version</h4><p>VELOX 0.15.1 bleibt bis zur getesteten Ablösung verfügbar. Die Offline-App-Shell speichert die wichtigsten App-Dateien; Karten und die Kartenbibliothek benötigen weiterhin eine Internetverbindung.</p><h4>Aufzeichnung unter iOS</h4><p>iOS kann Safari oder eine installierte Web-App im Hintergrund anhalten. VELOX hält den Bildschirm während der Aufzeichnung wach (Screen Wake Lock, iOS 16.4 oder neuer), eine zuverlässige GPS-Aufzeichnung bei gesperrtem Bildschirm wird für die PWA aber nicht zugesichert. Für einen Test VELOX im Vordergrund geöffnet lassen.</p><h4>Native Entwicklung</h4><p>Die native SwiftUI-Version wird getrennt vorbereitet und soll GPS, Barometer und lokale Sicherungen direkt über iOS-Frameworks nutzen. Ein Xcode-Build und ein echter iPhone-Test stehen noch aus. Die PWA bleibt bis dahin die nutzbare Version.</p><h4>Externe Dienste</h4><p>Es werden keine kostenpflichtigen APIs oder Abonnements vorausgesetzt. Die Karten- und optionalen Wetterdienste haben eigene Datenschutzbedingungen.</p></div></details>
-        <div class="panel"><span class="eyebrow">VERSION 0.15.1</span><h3>VELOX – Your ride. Your world.</h3><p>Lokaler GPS-Fahrradtracker mit Schwerpunkt Mountainbike · Web-/PWA-Version. Die native iOS-App befindet sich in Vorbereitung und ist noch nicht als lauffähige App bestätigt.</p></div>
+        <details class="panel more-info"><summary>App-Version, Offline-Nutzung und Grenzen</summary><div class="more-info-body"><h4>Web-/PWA-Version</h4><p>VELOX 0.16.0 bleibt bis zur getesteten Ablösung verfügbar. Die Offline-App-Shell speichert die wichtigsten App-Dateien; Karten und die Kartenbibliothek benötigen weiterhin eine Internetverbindung.</p><h4>Aufzeichnung unter iOS</h4><p>iOS kann Safari oder eine installierte Web-App im Hintergrund anhalten. VELOX hält den Bildschirm während der Aufzeichnung wach (Screen Wake Lock, iOS 16.4 oder neuer), eine zuverlässige GPS-Aufzeichnung bei gesperrtem Bildschirm wird für die PWA aber nicht zugesichert. Für einen Test VELOX im Vordergrund geöffnet lassen.</p><h4>Native Entwicklung</h4><p>Die native SwiftUI-Version wird getrennt vorbereitet und soll GPS, Barometer und lokale Sicherungen direkt über iOS-Frameworks nutzen. Ein Xcode-Build und ein echter iPhone-Test stehen noch aus. Die PWA bleibt bis dahin die nutzbare Version.</p><h4>Externe Dienste</h4><p>Es werden keine kostenpflichtigen APIs oder Abonnements vorausgesetzt. Die Karten- und optionalen Wetterdienste haben eigene Datenschutzbedingungen.</p></div></details>
+        <div class="panel"><span class="eyebrow">VERSION 0.16.0</span><h3>VELOX – Your ride. Your world.</h3><p>Lokaler GPS-Fahrradtracker mit Schwerpunkt Mountainbike · Web-/PWA-Version. Die native iOS-App befindet sich in Vorbereitung und ist noch nicht als lauffähige App bestätigt.</p></div>
         <section class="panel" aria-labelledby="impressum-heading">
           <span class="eyebrow">RECHTLICHE ANGABEN</span>
           <h3 id="impressum-heading">Impressum</h3>
@@ -169,9 +187,11 @@
   <script src="./charts.js"></script>
   <script src="./wrapped-core.js"></script>
   <script src="./wrapped-view.js"></script>
+  <script src="./analytics-core.js"></script>
   <script src="./diagnostics-core.js"></script>
   <script src="./diagnostics-view.js"></script>
   <script src="./app.js"></script>
+  <script src="./analytics-view.js"></script>
   <script src="./analysis-pro.js"></script>
 </body>
 </html>

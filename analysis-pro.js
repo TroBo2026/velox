@@ -2,8 +2,6 @@
    Rechnet mit demselben Kern (ride-core.js) wie Tourdetail und Wrapped, damit alle Zahlen übereinstimmen. */
 (() => {
   "use strict";
-  const DB_NAME = "velox-local";
-  const STORE = "rides";
   const $ = (id) => document.getElementById(id);
   const fmt = (value, digits = 1) => Number(value || 0).toLocaleString("de-DE", {
     minimumFractionDigits: digits,
@@ -20,10 +18,10 @@
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
 
-  function analyzeRide(ride, splitKm) {
+  function analyzeRide(ride, splitKm, cached) {
     const Core = window.VELOXCore;
     if (!Core) throw new Error("Rechenkern (ride-core.js) nicht geladen.");
-    const c = Core.analyze(ride);
+    const c = cached ?? Core.analyze(ride);
     const points = c.points;
     const e = c.elevationProfile;
 
@@ -55,7 +53,7 @@
       medianSpeed: c.medianSpeed,
       speedZones,
       elevation: {
-        samples: e.samples, gain: e.gain, loss: e.loss, min: e.minimum, max: e.maximum,
+        coveredM:e.coveredM, samples: e.samples, gain: e.gain, loss: e.loss, min: e.minimum, max: e.maximum,
         medianAccuracy: e.medianAccuracy, validCount: e.validCount, totalPoints: points.length,
         averageGrade: c.gradeAverage, gradeBands, gradeDistance: c.gradeDistanceM,
         quality: e.quality, spikesRejected: e.spikesRejected || 0
@@ -69,33 +67,6 @@
       rejected: c.rejected,
       goodAccuracyRatio
     };
-  }
-  function readRides() {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        const database = request.result;
-        if (!database.objectStoreNames.contains(STORE)) database.createObjectStore(STORE, { keyPath: "id" });
-      };
-      request.onerror = () => reject(request.error || new Error("Lokale Tourdatenbank nicht erreichbar."));
-      request.onsuccess = () => {
-        const database = request.result;
-        if (!database.objectStoreNames.contains(STORE)) {
-          database.close();
-          resolve([]);
-          return;
-        }
-        const transaction = database.transaction(STORE, "readonly");
-        const read = transaction.objectStore(STORE).getAll();
-        read.onsuccess = () => resolve((read.result || []).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0)));
-        read.onerror = () => reject(read.error || new Error("Touren konnten nicht gelesen werden."));
-        transaction.oncomplete = () => database.close();
-        transaction.onerror = () => {
-          database.close();
-          reject(transaction.error || new Error("Lesetransaktion fehlgeschlagen."));
-        };
-      };
-    });
   }
   function dateLabel(timestamp) {
     return Number.isFinite(timestamp)
@@ -115,17 +86,17 @@
       ? "GPS-Genauigkeit wurde vom Gerät nicht für alle Punkte gemeldet."
       : fmt(result.goodAccuracyRatio * 100, 0) + " % der gemeldeten Positionsgenauigkeiten liegen bei höchstens 20 m.";
     const cards = [
-      card("Strecke", fmt(result.distanceM / 1000) + " km", result.acceptedSegments + " Bewegungsabschnitte"),
-      card("Bewegungszeit", fmtTime(result.movingSeconds), "Nur gültige Fahrintervalle"),
+      card("Strecke", result.acceptedIntervalCount ? fmt(result.distanceM / 1000) + " km" : "–", result.acceptedSegments + " Bewegungsabschnitte"),
+      card("Bewegungszeit", result.acceptedIntervalCount ? fmtTime(result.movingSeconds) : "–", "Nur gültige Fahrintervalle"),
       card("Aufzeichnungsdauer", fmtTime(result.totalSeconds), "Einschließlich manueller Pausen"),
       card("Manuelle Pausen", fmtTime(result.pauseSeconds), "Gespeicherte Pausendauer"),
       card("Dauer ohne manuelle Pausen", fmtTime(result.elapsedSeconds), "Bezug für den Aktivitätsdurchschnitt"),
       card("Stand- / Lückenzeit", result.unknownSeconds === null ? "–" : fmtTime(result.stoppedSeconds), result.unknownSeconds === null ? "Widersprüchliche Zeitangaben" : "GPS-Stillstand, GPS-Lücken und übrige Zeit ohne Bewegung"),
-      card("Ø während der Fahrt", fmt(result.averageSpeed) + " km/h", "Distanz ÷ Bewegungszeit"),
-      card("Ø ohne manuelle Pausen", fmt(result.overallAverage) + " km/h", "Distanz ÷ Dauer ohne Pausen"),
+      card("Ø während der Fahrt", result.movingSeconds ? fmt(result.averageSpeed) + " km/h" : "–", "Distanz ÷ Bewegungszeit"),
+      card("Ø ohne manuelle Pausen", result.elapsedSeconds && result.acceptedIntervalCount ? fmt(result.overallAverage) + " km/h" : "–", "Distanz ÷ Dauer ohne Pausen"),
       card("Höchstes Intervalltempo", result.movingSeconds ? fmt(result.maxSpeed) + " km/h" : "–", "Größter akzeptierter Wert aus Position und Zeit"),
       card("Tempo P90 / P95 / P99", result.p95Speed === null ? "–" : [result.p90Speed, result.p95Speed, result.p99Speed].map(v => fmt(v)).join(" / ") + " km/h", "Perzentile der akzeptierten Bewegungsintervalle"),
-      card("Aufstieg / Abstieg", "+" + Math.round(e.gain) + " / −" + Math.round(e.loss) + " m", e.validCount + " gültige Höhenpunkte"),
+      card("Aufstieg / Abstieg", e.coveredM ? "+" + Math.round(e.gain) + " / −" + Math.round(e.loss) + " m" : "–", e.validCount + " gültige Höhenpunkte"),
       card("Höchster / tiefster Punkt", e.max === null ? "–" : Math.round(e.max) + " / " + Math.round(e.min) + " m", "Aus geglätteten GPS-Höhenwerten"),
       card("Höhenqualität", e.quality==="high"?"Hoch":e.quality==="medium"?"Mittel":e.quality==="low"?"Begrenzt":"Nicht bewertet",
         e.medianAccuracy===null?"Keine verlässliche vertikale Genauigkeit gemeldet.": "Median der gemeldeten vertikalen Ungenauigkeit: "+fmt(e.medianAccuracy)+" m"),
@@ -173,144 +144,113 @@
       fmt(result.gapSeconds / 60, 1) + ' min. Erkannte Standzeit aus kurzen GPS-Schritten: ' +
       fmt(result.stoppedGpsSeconds / 60, 1) + ' min.</p></section>';
   }
-  function renderArchive(rides, analyses) {
-    const total = analyses.reduce((sum, item) => ({
-      distance: sum.distance + item.distanceM,
-      moving: sum.moving + item.movingSeconds,
-      elapsed: sum.elapsed + item.elapsedSeconds,
-      gain: sum.gain + item.elevation.gain,
-      loss: sum.loss + item.elevation.loss
-    }), { distance: 0, moving: 0, elapsed: 0, gain: 0, loss: 0 });
-    const longest = analyses.filter(item => item.distanceM > 0).sort((a, b) => b.distanceM - a.distanceM)[0];
-    const fastest = analyses.filter(item => item.movingSeconds > 0).sort((a, b) => b.averageSpeed - a.averageSpeed)[0];
-    const climbing = analyses.filter(item => item.elevation.validCount >= 2).sort((a, b) => b.elevation.gain - a.elevation.gain)[0];
+  function renderArchive(entries) {
+    const total = window.VELOXAnalytics.aggregate(entries);
+    const elapsed = entries.reduce((sum, entry) => sum + entry.calc.elapsedSeconds, 0);
+    const loss = entries.reduce((sum, entry) => sum + (entry.calc.elevationProfile.coveredM > 0 ? entry.calc.elevationLoss : 0), 0);
+    function highest(key, eligible) {
+      return entries.reduce((best,entry) => eligible(entry.calc) && (!best || entry.calc[key] > best.calc[key]) ? entry : best, null);
+    }
+    const longest = highest("distanceM", c => c.distanceM > 0);
+    const fastest = highest("averageSpeed", c => c.movingSeconds > 0);
+    const climbing = highest("elevationGain", c => c.elevationProfile.coveredM > 0);
     const records = [
-      ["Längste Tour", longest, longest ? fmt(longest.distanceM / 1000) + " km" : "–"],
-      ["Höchster Aufstieg", climbing, climbing ? "+" + Math.round(climbing.elevation.gain) + " m" : "–"],
-      ["Höchstes Ø-Fahrtempo", fastest, fastest ? fmt(fastest.averageSpeed) + " km/h" : "–"]
+      ["Längste Tour", longest, longest ? fmt(longest.calc.distanceM / 1000) + " km" : "–"],
+      ["Höchster Aufstieg", climbing, climbing ? "+" + Math.round(climbing.calc.elevationGain) + " m" : "–"],
+      ["Höchstes Ø-Fahrtempo", fastest, fastest ? fmt(fastest.calc.averageSpeed) + " km/h" : "–"]
     ].map((row) => '<div class="vx-pro-record"><span>' + row[0] + '</span><strong>' + row[2] +
       '</strong><small>' + (row[1] ? escapeHtml(row[1].ride.name || "Fahrradtour") + " · " + dateLabel(row[1].ride.startedAt) : "Noch keine Tour") +
       '</small></div>').join("");
     return '<div class="vx-pro-cards">' +
-      card("Touren", rides.length, "Lokal gespeicherte Fahrten") +
-      card("Gesamtdistanz", fmt(total.distance / 1000) + " km", "Nur plausible GPS-Abschnitte") +
-      card("Bewegungszeit", fmtTime(total.moving), "Summe der erkannten Fahrintervalle") +
-      card("Aufstieg / Abstieg", "+" + Math.round(total.gain) + " / −" + Math.round(total.loss) + " m", "Gefilterte GPS-Höhenwerte") +
-      card("Ø Fahrtempo", total.moving > 0 ? fmt(total.distance / total.moving * 3.6) + " km/h" : "–", "Gesamtdistanz ÷ Bewegungszeit") +
-      card("Dauer ohne manuelle Pausen", fmtTime(total.elapsed), "Pausen abgezogen") +
+      card("Touren", total.count, "Lokal gespeicherte Fahrten") +
+      card("Gesamtdistanz", display(total.distanceM,"distanceM"), "Nur plausible GPS-Abschnitte") +
+      card("Bewegungszeit", total.positioned ? fmtTime(total.movingSeconds) : "–", "Summe der erkannten Fahrintervalle") +
+      card("Aufstieg / Abstieg", total.covered ? "+" + Math.round(total.gainM) + " / −" + Math.round(loss) + " m" : "–", "Gefilterte GPS-Höhenwerte") +
+      card("Ø Fahrtempo", display(total.averageKmh,"averageKmh"), "Gesamtdistanz ÷ Bewegungszeit") +
+      card("Dauer ohne manuelle Pausen", fmtTime(elapsed), "Pausen abgezogen") +
       '</div><section class="vx-pro-subpanel"><h4>Deine Archiv-Rekorde</h4><div class="vx-pro-record-grid">' + records +
-      '</div></section><p class="vx-pro-note">Die Archivsumme wird aus allen gespeicherten Touren neu berechnet. Fehlende oder unplausible GPS-Abschnitte werden nicht als Strecke gezählt.</p>';
+      '</div></section><p class="vx-pro-note">Die Summe umfasst die abgeschlossenen Touren im gewählten Zeitraum. Fehlende oder unplausible GPS-Abschnitte werden nicht als Strecke gezählt.</p>';
   }
-  function init() {
-    const page = $("page-stats");
-    if (!page || $("veloxProAnalysis")) return;
-    const style = document.createElement("style");
-    style.textContent = [
-      ".vx-pro-panel{margin-top:14px}",
-      ".vx-pro-controls{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}",
-      ".vx-pro-controls label{display:flex;flex:1;min-width:170px;flex-direction:column;gap:6px;color:var(--muted);font-size:10px;font-weight:700}",
-      ".vx-pro-controls select,.vx-pro-refresh{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:11px;background:#0b1925;color:var(--text);font:inherit;font-size:12px;touch-action:manipulation}",
-      ".vx-pro-refresh{font-weight:700;cursor:pointer}",
-      ".vx-pro-controls select:focus-visible,.vx-pro-refresh:focus-visible{outline:3px solid var(--teal);outline-offset:3px}",
-      "@media(prefers-reduced-motion:reduce){.vx-pro-panel *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}",
-      ".vx-pro-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:13px 0}",
-      ".vx-pro-card{min-width:0;padding:13px;border:1px solid var(--line);border-radius:14px;background:#0b1925}",
-      ".vx-pro-card>span,.vx-pro-card>small{display:block;color:var(--muted);font-size:10px;line-height:1.45}",
-      ".vx-pro-card>strong{display:block;margin:7px 0 4px;font-family:Manrope,sans-serif;font-size:clamp(18px,4vw,25px);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}",
-      ".vx-pro-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}",
-      ".vx-pro-subpanel{min-width:0;margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:15px;background:#0b1925}",
-      ".vx-pro-subpanel h4{margin:0 0 12px;font-family:Manrope,sans-serif;font-size:14px}",
-      ".vx-pro-heading-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}",
-      ".vx-pro-heading-row span,.vx-pro-note{color:var(--muted);font-size:10px;line-height:1.55}",
-      ".vx-pro-bar-row{margin:10px 0}",
-      ".vx-pro-bar-row>div:first-child{display:flex;justify-content:space-between;gap:6px;color:var(--muted);font-size:10px}",
-      ".vx-pro-bar-row strong{color:var(--text);white-space:nowrap}",
-      ".vx-pro-track{height:7px;margin-top:6px;border-radius:9px;background:#203546;overflow:hidden}",
-      ".vx-pro-track i{display:block;height:100%;border-radius:9px;background:var(--teal)}",
-      ".vx-pro-grade-row,.vx-pro-audit-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:10px}",
-      ".vx-pro-grade-row span,.vx-pro-audit-row span{color:var(--muted)}",
-      ".vx-pro-grade-row strong,.vx-pro-audit-row strong{font-variant-numeric:tabular-nums}",
-      ".vx-pro-grade-item{margin:10px 0 13px}",
-      ".vx-pro-grade-track{height:7px;margin-top:7px;border-radius:99px;background:#203546;overflow:hidden}",
-      ".vx-pro-grade-track i{display:block;height:100%;border-radius:99px;min-width:0;transition:width .25s ease}",
-      ".vx-pro-grade-row strong{font-size:10px;white-space:nowrap}",
-      "@media(prefers-reduced-motion:reduce){.vx-pro-grade-track i{transition:none}}",
-      ".vx-pro-table-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}",
-      ".vx-pro-table{width:100%;min-width:340px;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}",
-      ".vx-pro-table th,.vx-pro-table td{padding:9px 7px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}",
-      ".vx-pro-table th:first-child,.vx-pro-table td:first-child{text-align:left}",
-      ".vx-pro-table thead th{color:var(--teal);font-size:10px}",
-      ".vx-pro-quality{display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid var(--line);border-radius:11px;background:#102131}",
-      ".vx-pro-quality strong{color:var(--teal);font-family:Manrope,sans-serif;font-size:15px}",
-      ".vx-pro-quality span{color:var(--muted);font-size:10px;line-height:1.55}",
-      ".vx-pro-audit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;margin-top:8px}",
-      ".vx-pro-record-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}",
-      ".vx-pro-record{display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid var(--line);border-radius:11px}",
-      ".vx-pro-record span,.vx-pro-record small{color:var(--muted);font-size:9px;line-height:1.4}",
-      ".vx-pro-record strong{font-size:18px;font-family:Manrope,sans-serif}",
-      ".vx-pro-empty{padding:18px;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:12px;line-height:1.6}",
-      "@media(max-width:520px){.vx-pro-columns{grid-template-columns:1fr}.vx-pro-record-grid{grid-template-columns:1fr}.vx-pro-audit-grid{grid-template-columns:1fr}}"
-    ].join("");
-    document.head.appendChild(style);
-    page.insertAdjacentHTML("beforeend",
-      '<section class="panel vx-pro-panel" id="veloxProAnalysis" aria-labelledby="vxProHeading">' +
-      '<span class="eyebrow">VELOX PRO ANALYSE</span><h3 id="vxProHeading">Touren im Detail</h3>' +
-      '<p>Zusätzliche Auswertung aus deinen lokal gespeicherten GPS-Daten. Die Analyse verändert keine Tour.</p>' +
-      '<div class="vx-pro-controls"><label>TOUR AUSWÄHLEN<select id="vxProRide" aria-label="Tour für die Analyse auswählen"><option value="all">Alle Touren · Archiv</option></select></label>' +
-      '<label>SPLIT-LÄNGE<select id="vxProSplit" aria-label="Länge der Streckenabschnitte"><option value="1">1 Kilometer</option><option value="5" selected>5 Kilometer</option><option value="10">10 Kilometer</option></select></label>' +
-      '<button class="vx-pro-refresh" id="vxProRefresh" type="button" aria-label="Tourenanalyse neu berechnen">Neu berechnen</button></div>' +
-      '<div id="vxProResult" role="status" aria-live="polite" aria-atomic="true"><div class="vx-pro-empty">Tourdaten werden lokal eingelesen …</div></div>' +
-      '<p class="vx-pro-note">Messgrenzen: GPS-Lücken über 30 s, Positionssprünge über 150 m, Genauigkeit schlechter als 80 m und Geschwindigkeiten über 100 km/h werden nicht für die Distanz gewertet. Bewegungszeit zählt gültige Abschnitte ab 1,5 km/h. Das sind nachvollziehbare Filter, keine Garantie für perfekte GPS-Messungen.</p>' +
-      '</section>'
-    );
-    $("vxProRefresh").addEventListener("click", loadAndRender);
-    $("vxProRide").addEventListener("change", renderSelected);
-    $("vxProSplit").addEventListener("change", renderSelected);
-    document.addEventListener("click", (event) => {
-      if (event.target.closest('[data-page="stats"]')) setTimeout(loadAndRender, 250);
-    });
-    loadAndRender();
+  const fields={
+    distanceM:["Distanz",1000,"km"],gainM:["Höhengewinn",1,"m"],movingSeconds:["Bewegungszeit",60,"min"],
+    averageKmh:["Ø Fahrtempo",1,"km/h"],count:["Fahrten",1,""]
+  };
+  function display(value,field){
+    const [,scale,unit]=fields[field];
+    return Number.isFinite(value)?fmt(value/scale,field==="count"||field==="gainM"?0:1)+" "+unit:"–";
   }
-  let ridesCache = [];
-  let analysesCache = [];
-  async function loadAndRender() {
-    const host = $("vxProResult");
-    if (!host) return;
-    host.innerHTML = '<div class="vx-pro-empty">Tourdaten werden lokal ausgewertet …</div>';
-    try {
-      ridesCache = await readRides();
-      const select = $("vxProRide");
-      const previous = select.value;
-      select.innerHTML = '<option value="all">Alle Touren · Archiv</option>' +
-        ridesCache.map((ride) => '<option value="' + escapeHtml(String(ride.id)) + '">' +
-          escapeHtml(ride.name || "Fahrradtour") + " · " + dateLabel(ride.startedAt) + '</option>').join("");
-      if (ridesCache.some((ride) => String(ride.id) === previous)) select.value = previous;
-      renderSelected();
-    } catch (error) {
-      console.error(error);
-      host.innerHTML = '<div class="vx-pro-empty">Die lokale Tourendatenbank konnte nicht gelesen werden. Bitte VELOX neu laden. Deine gespeicherten Touren wurden nicht verändert.</div>';
+  function bars(host,items,field,onPick){
+    const max=items.reduce((n,item)=>Math.max(n,item.value??0),0);
+    host.innerHTML=items.length?'<div class="analytics-bars">'+items.map((item,i)=>
+      '<button type="button" class="analytics-bar" data-bar="'+i+'"><span>'+escapeHtml(item.label)+'</span><i aria-hidden="true"><b style="width:'+
+      (max && Number.isFinite(item.value)?Math.max(0,item.value/max*100):0)+'%"></b></i><strong>'+display(item.value,field)+'</strong></button>').join("")+
+      '</div><p class="small-note" role="status"></p>':'<p class="empty-state">Keine abgeschlossenen Fahrten in diesem Zeitraum.</p>';
+    host.onclick=event=>{
+      const target=event.target.closest("[data-bar]");
+      if(!target)return;
+      const item=items[Number(target.dataset.bar)];
+      host.querySelector('[role="status"]').textContent=item.label+" · "+fields[field][0]+" "+display(item.value,field)+" · "+item.note;
+      if(onPick)onPick(item);
+    };
+  }
+
+  function dashboard(entries,openDetail,refresh,compare){
+    const A=window.VELOXAnalytics,period=$("analyticsPeriod"),start=$("analyticsStart"),end=$("analyticsEnd");
+    const select=$("vxProRide"),advanced=$("analyticsAdvanced");
+    if(!start.value)start.value=A.dateKey(new Date(entries[0]?.ride.startedAt??Date.now()));
+    if(!end.value)end.value=start.value;
+    let visible=[];
+    function selected(){return visible.find(entry=>String(entry.ride.id)===select.value);}
+    function showAdvanced(){
+      const current=selected(),split=Number($("vxProSplit").value)||5;
+      $("analyticsOpen").disabled=!current;
+      if(!advanced.open)return;
+      const host=$("vxProResult");
+      if(current)host.innerHTML=renderSingle(analyzeRide(current.ride,split,current.calc),split);
+      else if(visible.length)host.innerHTML=renderArchive(visible);
+      else host.textContent="Keine auswertbaren Fahrten.";
     }
-  }
-  function renderSelected() {
-    const host = $("vxProResult");
-    if (!host) return;
-    const splitKm = Number($("vxProSplit").value) || 5;
-    analysesCache = ridesCache.map((ride) => analyzeRide(ride, splitKm));
-    const selectedId = $("vxProRide").value;
-    if (selectedId === "all") {
-      host.innerHTML = ridesCache.length
-        ? renderArchive(ridesCache, analysesCache)
-        : '<div class="vx-pro-empty">Noch keine Touren gespeichert. Nach deiner ersten Fahrt erscheinen hier Splits, Tempoverteilung, Höhenwerte und Datenqualität.</div>';
-      return;
+    function render(){
+      const unit=period.value||"all",group=$("analyticsGroup").value||"month",field=$("analyticsMetric").value||"distanceM";
+      $("analyticsStartField").hidden=unit==="all";$("analyticsEndField").hidden=unit!=="custom";
+      const range=A.period(start.value,unit,end.value);
+      const {entries:filtered,buckets,summary:s}=A.calendar(entries,range,group);
+      visible=filtered;
+      $("analyticsSummary").innerHTML=range?'<div class="analytics-kpis">'+
+        card("Gewertete Strecke",display(s.distanceM,"distanceM"),s.positioned+" von "+s.count+" Touren mit gültigen Intervallen")+
+        card("In Bewegung",display(s.movingSeconds,"movingSeconds"),"Ø "+display(s.averageKmh,"averageKmh"))+
+        card("Höhengewinn",display(s.gainM,"gainM"),s.covered+" von "+s.count+" Touren mit Höhenstrecke")+
+        '</div>':'<p role="alert">Bitte einen gültigen Zeitraum mit Ende ab dem Beginn wählen.</p>';
+      const label={day:"Tag",week:"Woche ab",month:"Monat",year:"Jahr"}[group];
+      bars($("analyticsHistory"),buckets.map(b=>({label:label+" "+(group==="month"?b.key.slice(0,7):group==="year"?b.key.slice(0,4):b.key),
+        value:b[field],note:b.count+" Fahrten, "+b.covered+" mit Höhenstrecke"})),field);
+      const previous=select.value;
+      const options=visible.map(({ride})=>
+        '<option value="'+escapeHtml(ride.id)+'">'+escapeHtml(ride.name||"Fahrradtour")+" · "+dateLabel(ride.startedAt)+'</option>').join("");
+      select.innerHTML='<option value="">Zeitraum gesamt</option>'+options;
+      if(visible.some(({ride})=>String(ride.id)===previous))select.value=previous;
+      for(const [i,id] of ["analyticsA","analyticsB"].entries()){
+        const choice=$(id),old=choice.value;
+        choice.innerHTML=options;
+        if(visible.some(e=>String(e.ride.id)===old))choice.value=old;
+        else choice.selectedIndex=Math.min(i,visible.length-1);
+      }
+      const showPair=()=>{
+        const pair=[$("analyticsA").value,$("analyticsB").value];
+        const rides=[...new Set(pair)].map(id=>visible.find(e=>String(e.ride.id)===id)?.ride).filter(Boolean);
+        compare(rides,$("analyticsPair"));
+      };
+      $("analyticsA").onchange=$("analyticsB").onchange=showPair;
+      showPair();
+      bars($("analyticsCompare"),visible.map(entry=>({id:entry.ride.id,label:entry.ride.name||"Fahrradtour",value:A.aggregate([entry])[field],
+        note:dateLabel(entry.ride.startedAt)})),field,item=>{select.value=String(item.id);showAdvanced();});
+      showAdvanced();
     }
-    const index = ridesCache.findIndex((ride) => String(ride.id) === selectedId);
-    if (index < 0) {
-      host.innerHTML = '<div class="vx-pro-empty">Diese Tour ist nicht mehr im Archiv vorhanden. Bitte die Auswahl neu laden.</div>';
-      return;
-    }
-    host.innerHTML = renderSingle(analysesCache[index], splitKm);
+    for(const id of ["analyticsPeriod","analyticsStart","analyticsEnd","analyticsGroup","analyticsMetric"])$(id).onchange=render;
+    select.onchange=$("vxProSplit").onchange=advanced.ontoggle=showAdvanced;
+    $("analyticsOpen").onclick=()=>{const entry=selected();if(entry)openDetail(entry.ride.id);};
+    $("vxProRefresh").onclick=refresh;
+    render();
   }
-  window.VELOXProAnalysis = Object.freeze({ version: "0.9.0", analyzeRide });
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
-  else init();
+  window.VELOXProAnalysis=Object.freeze({version:"0.16.0",analyzeRide,dashboard});
 })();
