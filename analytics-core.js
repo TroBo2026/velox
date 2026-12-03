@@ -163,13 +163,13 @@
     return {start:+start,end:+end};
   }
   function aggregate(entries){
-    let distanceM=0,movingSeconds=0,gainM=0,covered=0,positioned=0;
+    let distanceM=0,movingSeconds=0,gainM=0,lossM=0,covered=0,positioned=0;
     for(const {calc:c} of entries){
       if(c.scan.acceptedIntervals){positioned++;distanceM+=c.distanceM;movingSeconds+=c.movingSeconds;}
-      if(c.elevationProfile.coveredM>0){covered++;gainM+=c.elevationGain;}
+      if(c.elevationProfile.coveredM>0){covered++;gainM+=c.elevationGain;lossM+=c.elevationLoss;}
     }
     return {count:entries.length,covered,positioned,distanceM:positioned?distanceM:null,
-      movingSeconds:positioned?movingSeconds:null,gainM:covered?gainM:null,
+      lossM:covered?lossM:null,movingSeconds:positioned?movingSeconds:null,gainM:covered?gainM:null,
       averageKmh:movingSeconds?distanceM/movingSeconds*3.6:null,averageDistanceM:positioned?distanceM/positioned:null};
   }
   function calendar(entries,range,unit){

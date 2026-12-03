@@ -10,5 +10,10 @@
     read.onsuccess=()=>store.put((read.result??0)+1,"revision");
     if(erase)store.delete("network");
   }
-  root.VELOXStorage={version:2,upgrade,changed};
+  function eraseAnnual(tx,start){
+    // A prior ride can affect all later discoveries. Include the earliest possible local year.
+    const year=Number.isFinite(start)?new Date(start-14*3600000).getUTCFullYear():0;
+    tx.objectStore("explorer").delete(IDBKeyRange.bound(["annual",year],["annual",Infinity]));
+  }
+  root.VELOXStorage={version:2,upgrade,changed,eraseAnnual};
 })(typeof self!=="undefined"?self:this);
