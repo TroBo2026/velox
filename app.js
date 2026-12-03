@@ -1,4 +1,4 @@
-/* VELOX 0.17.1 — local-first cycling tracker */
+/* VELOX 0.18.0 — local-first cycling tracker */
 (() => {
   "use strict";
   if(!window.VELOXCore||!window.VELOXCharts){
@@ -9,7 +9,7 @@
   const DB_NAME = "velox-local";
   const DB_VERSION = window.VELOXStorage.version;
   const STORE = "rides";
-  const APP_VERSION = "0.17.1";
+  const APP_VERSION = "0.18.0";
   const Core = window.VELOXCore;
   const Charts = window.VELOXCharts;
   const $ = (id) => document.getElementById(id);
@@ -41,6 +41,7 @@
   let personalLines = new Map();
   let personalRidesCache = [];
   let personalHeatLayer = null;
+  let wrappedMapSelection=null;
   let personalHeatVisible = false;
   const personalVisibility = new Map();
   const routeColor = "#3d5ded";
@@ -106,8 +107,12 @@
       let req,result,settled=false;
       if(action==="all")req=store.getAll();
       if(action==="put")req=store.put(value);
-      if(action==="delete")req=store.delete(value);
-      if(action==="clear")req=store.clear();
+      if(action==="delete"){
+        const source=store.get(value);
+        source.onsuccess=()=>{if(source.result)window.VELOXStorage.eraseAnnual(tx,source.result.startedAt);};
+        req=store.delete(value);
+      }
+      if(action==="clear"){window.VELOXStorage.eraseAnnual(tx);req=store.clear();}
       const fail=error=>{if(!settled){settled=true;reject(error||new Error("IndexedDB-Transaktion fehlgeschlagen."));}};
       req.onsuccess=()=>{result=req.result;};
       req.onerror=()=>fail(req.error);
@@ -219,11 +224,9 @@
     const host=$("wrappedContent");if(!host)return;
     if(!rides.length){host.innerHTML='<div class="empty-state">Noch keine gespeicherten Fahrradtouren. Nach deiner ersten Tour erstellt VELOX hier automatisch deinen persönlichen Wrapped-Rückblick.</div>';return;}
     const entries=rides.map(ride=>({ride,calc:calcRide(ride)}));
-    const totals=entries.reduce((sum,item)=>({distanceM:sum.distanceM+item.calc.distanceM,movingSeconds:sum.movingSeconds+item.calc.movingSeconds,gain:sum.gain+item.calc.elevationGain,loss:sum.loss+item.calc.elevationLoss}),{distanceM:0,movingSeconds:0,gain:0,loss:0});
     const terrain={uphill:0,flat:0,downhill:0},speed=[0,0,0];
     entries.forEach(({calc})=>{(calc.gradeDistribution||[]).forEach(x=>terrain[x.key]+=x.distanceM);(calc.speedZones||[]).forEach((x,i)=>speed[i]+=x.seconds);});
     const terrainTotal=terrain.uphill+terrain.flat+terrain.downhill,speedTotal=speed.reduce((sum,x)=>sum+x,0);
-    const avgSpeed=totals.movingSeconds?totals.distanceM/totals.movingSeconds*3.6:0,avgSpeedLabel=avgSpeed?fmt(avgSpeed)+" km/h":"–";
     const vamEntries=entries.filter(x=>x.calc.climbPerHour!==null),vamMovingSeconds=vamEntries.reduce((sum,x)=>sum+x.calc.movingSeconds,0),vamGain=vamEntries.reduce((sum,x)=>sum+x.calc.elevationGain,0);
     const pick=(get,valid=()=>true)=>entries.filter(x=>valid(x.calc)).reduce((best,x)=>!best||get(x.calc)>get(best.calc)?x:best,null);
     const longest=pick(c=>c.distanceM,c=>c.distanceM>0),mostClimb=pick(c=>c.elevationGain,c=>c.elevationProfile.validCount>=2);
@@ -249,10 +252,9 @@
     ].join(""):'<p class="small-note">Keine auswertbaren GPS-Höhenabschnitte.</p>';
     const speedBars=speedTotal?speed.map((seconds,i)=>wrappedBar(["Unter 15 km/h","15–25 km/h","Über 25 km/h"][i],seconds/speedTotal*100,fmtTime(seconds),["slow","medium","fast"][i])).join(""):'<p class="small-note">Keine gültigen Bewegungsintervalle für die Tempoverteilung.</p>';
     host.innerHTML='<section class="wrapped-hero"><span class="eyebrow">DEIN VELOX WRAPPED</span><h2>Deine Kilometer. Deine Höhenmeter. Deine Geschichte.</h2>'+
-      '<p>Aus <strong>'+entries.length+' gespeicherten Fahrradtouren</strong> ergibt sich dein persönlicher VELOX-Rückblick: <strong>'+fmt(totals.distanceM/1000,2)+' km</strong> ausgewertete Strecke, <strong>'+fmtTime(totals.movingSeconds)+'</strong> erkannte Bewegungszeit und <strong>'+Math.round(totals.gain).toLocaleString("de-DE")+' m</strong> kumulierter GPS-Höhengewinn. Deine Durchschnittsgeschwindigkeit: <strong>'+avgSpeedLabel+'</strong>.</p>'+
       '<div class="wrapped-story-grid"><div><span>Deine längste Tour</span><strong>'+(longest?fmt(longest.calc.distanceM/1000,2)+" km":"Noch keine auswertbare Strecke")+'</strong></div><div><span>Dein schnellster voller Kilometer</span><strong>'+(fastestKm?fmtTime(fastestKm.calc.fastestKilometerSeconds):"Noch nicht ermittelt")+'</strong></div><div><span>Dein längster Anstieg</span><strong>'+(climb?fmt(climb.calc.longestClimb.distanceM/1000,2)+" km · +"+Math.round(climb.calc.longestClimb.gainM)+" m":"Noch kein zusammenhängender Anstieg")+'</strong></div></div>'+
       '<p class="wrapped-hero-note">Jede Zahl entsteht neu aus deinem lokalen Fahrradtourenarchiv. Tempo und Distanz nutzen akzeptierte GPS-Abschnitte; fehlende oder unplausible Messpunkte werden nicht künstlich ergänzt.</p></section>'+
-      '<div class="metric-grid wrapped-kpis">'+metric("Gesamtdistanz",fmt(totals.distanceM/1000,2)+" km")+metric("Bewegungszeit",fmtTime(totals.movingSeconds))+metric("Aufstieg gesamt","+"+Math.round(totals.gain)+" m")+metric("Abstieg gesamt","−"+Math.round(totals.loss)+" m")+metric("Fahrradtouren",String(entries.length))+metric("Ø Streckenlänge",fmt(totals.distanceM/1000/entries.length)+" km")+metric("Höhengewinn je Bewegungsstunde",vamMovingSeconds?Math.round(vamGain/(vamMovingSeconds/3600))+" m/h":"–")+metric("Ø Geschwindigkeit",avgSpeedLabel)+'</div>'+
+      '<div class="metric-grid wrapped-kpis">'+metric("Höhengewinn je Bewegungsstunde",vamMovingSeconds?Math.round(vamGain/(vamMovingSeconds/3600))+" m/h":"–")+'</div>'+
       '<section class="panel wrapped-panel"><span class="eyebrow">DEINE BESTLEISTUNGEN</span><h3>Persönliche Rekorde</h3><div class="wrapped-record-grid">'+(records||'<p class="small-note">Noch keine Rekorde berechenbar.</p>')+'</div></section>'+
       '<section class="panel wrapped-panel"><span class="eyebrow">DEIN GELÄNDEPROFIL</span><h3>Gelände-Verteilung</h3>'+terrainBars+'<p class="wrapped-context">'+(terrainTotal?fmt(terrainTotal/1000,2)+' km auswertbare Steigungsabschnitte bilden die Grundlage dieser Verteilung.':'Für diese Verteilung liegen keine ausreichend verlässlichen Höhenabschnitte vor.')+'</p><h3>Geschwindigkeitszonen</h3>'+speedBars+'<p class="wrapped-context">'+(speedTotal?fmtTime(speedTotal)+' erkannte Bewegungszeit bilden die Grundlage der Tempoanteile.':'Für die Tempoverteilung liegen keine gültigen Bewegungsintervalle vor.')+'</p><p class="wrapped-context">„Höhengewinn je Bewegungsstunde“ teilt den gesamten Aufstieg durch die Bewegungszeit und nutzt nur Touren mit auswertbarem Höhenverlauf.</p></section>'+
       '<p class="wrapped-refresh-note">Dein Rückblick wird beim Öffnen und nach jeder gespeicherten oder importierten Fahrradtour frisch aus dem lokalen Archiv berechnet.</p>';
@@ -262,9 +264,13 @@
     if(currentPage==="wrapped"&&page!=="wrapped")window.VELOXYearView.leave();
     if(currentPage==="diagnostics"&&page!=="diagnostics")window.VELOXDiagView.leave();
     if(currentPage==="explorer" && page!=="explorer")window.VELOXExplorerView.leave();
+    if(currentPage==="stats" && page!=="stats" && wrappedMapSelection){
+      wrappedMapSelection=null;$("mapDateFilter").value="all";$("personalBase").open=false;
+      $("wrappedMapOption")?.remove();
+    }
     currentPage=page;
     document.querySelectorAll(".page").forEach(el=>el.classList.toggle("active",el.id==="page-"+page));
-    const navPage=page==="wrapped"?"settings":page;
+    const navPage=page==="wrapped"?"home":page;
     document.querySelectorAll(".nav-item").forEach(el=>el.classList.toggle("selected",el.dataset.page===navPage));
     if(page==="home"||page==="rides"||page==="stats"||page==="wrapped")refresh();
     if(page==="explorer")window.VELOXExplorerView.open(id=>{localDetailId=id;openDetail(id);});
@@ -444,13 +450,38 @@
       $("backupHintButton").addEventListener("click",exportBackup);
     }else{el.hidden=true;el.innerHTML="";}
   }
+  let refreshRevision=0;
   async function refresh(){
+    const revision=++refreshRevision;
+    if(currentPage==="wrapped"){
+      window.VELOXYearView.render({
+        detail:id=>{localDetailId=id;openDetail(id);},
+        streets:report=>{
+          wrappedMapSelection={ids:new Set(report.rides.map(r=>r.id)),fresh:report.map.filter(s=>s.fresh)};
+          $("wrappedMapOption")?.remove();
+          const option=new Option("Wrapped "+report.year,"wrapped");option.id="wrappedMapOption";
+          $("mapDateFilter").add(option);$("mapDateFilter").value="wrapped";$("personalBase").open=false;
+          setPage("stats");$("personalBase").scrollIntoView({block:"center"});
+        },
+        records:async(ids,stillCurrent)=>{
+          const accepted=new Set(ids),rides=await allRides();
+          if(stillCurrent())renderWrapped(rides.filter(r=>accepted.has(r.id)));
+        },refresh
+      });
+      return;
+    }
     const rides=await allRides();let distance=0,time=0,elev=0;
     const entries=[];
+    let representatives=null;
+    if(currentPage==="stats"){
+      const selection=await window.VELOXExplorer.representatives(rides);
+      representatives=new Set(selection.items.map(item=>item.ride.id));
+    }
+    if(revision!==refreshRevision)return;
     for(const ride of rides){
       const c=calcRide(ride);
       distance+=c.distanceM;time+=c.movingSeconds;elev+=c.elevationGain;
-      if(ride.status!=="paused" && ride.status!=="recording")entries.push({ride,calc:c.engine});
+      if((!representatives || representatives.has(ride.id)) && ride.status!=="paused" && ride.status!=="recording")entries.push({ride,calc:c.engine});
     }
     $("totalDistance").innerHTML=fmt(distance/1000)+" <small>km</small>";
     $("totalTime").innerHTML=fmt(time/3600,1)+" <small>h</small>";
@@ -465,10 +496,7 @@
     renderRideComparison(entries.slice(0,3).map(e=>e.ride));
     updateBackupHint(rides.length);
     if(currentPage==="stats")window.VELOXProAnalysis?.dashboard(entries,openDetail,refresh,renderRideComparison);
-    if(currentPage==="wrapped"){
-      window.VELOXYearView.render(rides,ensureLeaflet);
-      renderWrapped(rides);
-    }
+
   }
   function hasElevationSpan(profile){
     return profile.samples.some((sample,i,rows)=>i>0&&sample.segment===rows[i-1].segment&&sample.distanceM>rows[i-1].distanceM);
@@ -493,6 +521,7 @@
   }
   function selectedMapRides(){
     const filter=$("mapDateFilter")?.value||"all",now=Date.now();
+    if(filter==="wrapped" && wrappedMapSelection)return personalRidesCache.filter(r=>wrappedMapSelection.ids.has(r.id));
     const cutoff=filter==="30"?now-30*86400000:filter==="90"?now-90*86400000:filter==="year"?now-365*86400000:0;
     return personalRidesCache.filter(ride=>!cutoff||ride.startedAt>=cutoff);
   }
@@ -528,6 +557,11 @@
       });
       personalLines.set(String(ride.id),layers);
     });
+    if($("mapDateFilter").value==="wrapped" && wrappedMapSelection){
+      const ids=new Set(rides.map(r=>r.id));
+      const fresh=wrappedMapSelection.fresh.filter(s=>s.rides.some(id=>ids.has(id))).map(s=>[s.a,s.b]);
+      if(fresh.length)personalLines.set(Symbol(),[L.polyline(fresh,{color:"#55d9ad",weight:5}).addTo(personalMap)]);
+    }
     if(personalHeatVisible&&rides.length){
       const cells=new Map();
       rides.forEach(ride=>{

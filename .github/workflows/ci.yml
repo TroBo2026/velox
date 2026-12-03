@@ -62,7 +62,12 @@ jobs:
           python -m pip install jsonschema==4.25.1
           python tests/validate-diagnostics-export.py
       - name: Run local year comparison tests
-        run: node tests/wrapped.test.js
+        run: |
+          node tests/wrapped.test.js
+          node --check wrapped-map.js
+          node --check wrapped-session.js
+          TZ=Europe/Berlin node --test tests/wrapped-report.test.js
+          TZ=America/New_York node --test tests/wrapped-report.test.js
       - name: Run application smoke test
         run: node tests/app.smoke.test.js
       - name: Run VELOX Plus tests

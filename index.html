@@ -12,12 +12,53 @@
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./velox-extras.css">
   <link rel="stylesheet" href="./velox-polish.css">
+  <link rel="stylesheet" href="./wrapped.css">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="VELOX">
 </head>
 <body>
+  <!-- Lucide 0.468.0, license in docs/LUCIDE-LICENSE.txt -->
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
+<symbol id="wr-chevron-left" viewBox="0 0 24 24">  <path d="m15 18-6-6 6-6" />
+</symbol>
+<symbol id="wr-chevron-right" viewBox="0 0 24 24">  <path d="m9 18 6-6-6-6" />
+</symbol>
+<symbol id="wr-download" viewBox="0 0 24 24">  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+  <polyline points="7 10 12 15 17 10" />
+  <line x1="12" x2="12" y1="15" y2="3" />
+</symbol>
+<symbol id="wr-layers" viewBox="0 0 24 24">  <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
+  <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
+  <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />
+</symbol>
+<symbol id="wr-pause" viewBox="0 0 24 24">  <rect x="14" y="4" width="4" height="16" rx="1" />
+  <rect x="6" y="4" width="4" height="16" rx="1" />
+</symbol>
+<symbol id="wr-play" viewBox="0 0 24 24">  <polygon points="6 3 20 12 6 21 6 3" />
+</symbol>
+<symbol id="wr-rotate-ccw" viewBox="0 0 24 24">  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+</symbol>
+<symbol id="wr-route" viewBox="0 0 24 24">  <circle cx="6" cy="19" r="3" />
+  <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" />
+  <circle cx="18" cy="5" r="3" />
+</symbol>
+<symbol id="wr-sun-moon" viewBox="0 0 24 24">  <path d="M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4" />
+  <path d="M12 2v2" />
+  <path d="M12 20v2" />
+  <path d="m4.9 4.9 1.4 1.4" />
+  <path d="m17.7 17.7 1.4 1.4" />
+  <path d="M2 12h2" />
+  <path d="M20 12h2" />
+  <path d="m6.3 17.7-1.4 1.4" />
+  <path d="m19.1 4.9-1.4 1.4" />
+</symbol>
+<symbol id="wr-x" viewBox="0 0 24 24">  <path d="M18 6 6 18" />
+  <path d="m6 6 12 12" />
+</symbol>
+  </defs></svg>
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#" data-page="home" aria-label="VELOX Startseite"><span class="brand-mark">V</span><span>VELOX</span></a>
@@ -40,6 +81,7 @@
           <article class="metric-card"><span>Höhenmeter</span><strong id="totalElevation">0 <small>m</small></strong><small class="metric-foot">Aufstieg gesamt</small></article>
           <article class="metric-card"><span>Fahrradtouren</span><strong id="totalRides">0</strong><small class="metric-foot">Einzeln gespeichert</small></article>
         </div>
+        <button class="secondary-button xp-entry" data-page="wrapped">Wrapped · Mein Rückblick</button>
         <button class="secondary-button xp-entry" data-page="explorer">Mein Streckennetz öffnen</button>
         <div class="section-heading recent-heading"><div><span class="eyebrow">ARCHIV</span><h2>Letzte Touren</h2></div><button class="text-button" data-page="rides">Alle anzeigen <svg class="ui-icon inline-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button></div>
         <div id="recentRides" class="ride-list"><div class="empty-state">Noch keine Fahrradtouren vorhanden.<br>Starte deine erste VELOX-Aufzeichnung.</div></div>
@@ -164,9 +206,18 @@
       </section>
 
       <section class="page" id="page-wrapped">
-        <div class="page-title"><button class="secondary-button compact" type="button" data-page="settings" aria-label="Zurück zu Mehr">← Zurück</button><span class="eyebrow">DEIN PERSÖNLICHER RÜCKBLICK</span><h1>Wrapped</h1><p>Deine Fahrradtouren, Kennzahlen und persönlichen Rekorde.</p></div>
-        <label class="year-select" for="wrappedYear">Kalenderjahr <select id="wrappedYear"></select></label>
-        <div id="yearContent" aria-live="polite"></div>
+        <div class="wr-shell">
+          <div class="wr-tools wr-head"><button type="button" data-page="home">Zur Startseite</button><button type="button" id="wr-theme">Darstellung · System</button></div>
+          <h1>Wrapped</h1>
+          <div class="wr-tabs"><button id="wr-live" aria-pressed="true">Live</button><button id="wr-annual" aria-pressed="false">Annual</button></div>
+          <div id="wr-filters" class="wr-tools">
+            <label>Zeitraum<select id="wr-period"><option value="month">Monat</option><option value="year">Jahr</option><option value="all">Gesamtes Archiv</option><option value="custom">Eigener Zeitraum</option></select></label>
+            <label id="wr-start-label">Datum<input type="date" id="wr-start"></label><label id="wr-end-label" hidden>Bis<input type="date" id="wr-end"></label>
+          </div>
+          <label id="wr-year-label" hidden>Kalenderjahr<select id="wrappedYear"></select></label>
+          <p id="wr-status" role="status"></p><div id="yearContent"></div>
+        </div>
+        <dialog id="wr-story" aria-label="Wrapped Annual"><div id="wr-stage"></div></dialog>
         <dialog id="wrappedPreview" class="vx-sheet year-preview"><h2>Deine Jahresgrafik</h2><p>Das PNG enthält ausschließlich deine Jahreskennzahlen.</p><canvas id="wrappedCanvas" width="1080" height="810" aria-label="Vorschau der Jahreskennzahlen"></canvas>
           <p role="status" id="wrappedExportStatus"></p><div class="year-actions"><a id="wrappedSave" class="secondary-button" hidden>PNG speichern</a><button type="button" id="wrappedShare" class="primary-button" hidden>PNG teilen</button><form method="dialog"><button class="secondary-button">Schließen</button></form></div>
         </dialog>
@@ -183,8 +234,8 @@
         <div class="panel"><span class="eyebrow">SPEICHERSCHUTZ</span><p id="storageStatus">Wird geprüft …</p></div>
         <details class="panel more-info"><summary>Messwerte und Sensoren</summary><div class="more-info-body"><h4>GPS und Höhenprofil</h4><p>Distanz und Geschwindigkeit werden aus gültigen GPS-Positionen und Zeitstempeln berechnet. VELOX verwirft unplausible Sprünge, große Messlücken und ungeeignete Genauigkeitswerte. Stillstand wird zusätzlich über die vom iPhone gemeldete GPS-Geschwindigkeit erkannt, damit GPS-Rauschen an der Ampel keine Strecke erzeugt.</p><p>GPS-Höhenwerte schwanken stark. VELOX entfernt Ausreißer, glättet die Höhe über die Strecke (nicht über die Zeit), tastet sie alle 25 m ab und zählt Auf- und Abstieg erst ab einer Mindeständerung von etwa 2,5 bis 6 m, je nach gemeldeter Genauigkeit. Das Ergebnis bleibt eine Näherung, keine vermessene Höhenreferenz. Steigungen werden über mindestens 50 m Strecke berechnet.</p><h4>Barometer</h4><p>Safari stellt keinen verlässlichen Zugriff auf den iPhone-Drucksensor bereit. Die Web-App zeichnet deshalb keine nativen Barometerwerte auf. Die native iOS-Version soll Core Motion verwenden, sofern das Gerät den Sensor tatsächlich bereitstellt. Core Motion liefert zunächst relative Höhenänderung und Luftdruck, nicht automatisch die absolute Höhe über dem Meeresspiegel.</p><h4>Weitere Sensoren</h4><p>Kompass, Gyroskop, Beschleunigung, Herzfrequenz, Leistung, Trittfrequenz und Kalorien werden nur angezeigt, wenn eine passende echte Datenquelle vorhanden ist. Telefonbewegung allein ist keine verlässliche Messung der Fahrradbeschleunigung oder Schräglage.</p></div></details>
         <details class="panel more-info"><summary>Speicherung, Export und Datenschutz</summary><div class="more-info-body"><h4>Lokale Aktivitätsdaten</h4><p>Die Web-Version speichert Aktivitäten lokal im Browser in IndexedDB. VELOX besitzt keinen eigenen Aktivitätsserver und benötigt kein Konto. VELOX bittet den Browser um dauerhaften Speicher; ob iOS das zusagt, steht oben unter „Speicherschutz“. Vor dem Löschen von Browserdaten oder einer Neuinstallation solltest du unter „Daten exportieren“ eine JSON-Sicherung erstellen. Ab 14 Tagen ohne Sicherung erinnert dich die Startseite daran.</p><h4>Import</h4><p>Der JSON-v1-Import ergänzt Aktivitäten, ohne bestehende Datensätze zu überschreiben. Bei einer ID-Kollision wird die importierte Aktivität mit einer neuen ID gespeichert. GPX- und JSON-Dateien bleiben unabhängig von der späteren nativen App nutzbar.</p><h4>Karten und Wetter</h4><p>Kartenkacheln werden bei Bedarf von OpenStreetMap geladen, die Kartenbibliothek Leaflet von unpkg.com. Wetterdaten werden nur nach deiner Zustimmung mit Aktivitätsdatum und einer repräsentativen GPS-Position bei Open-Meteo abgefragt. Lehnst du ab, kannst du Angaben manuell ergänzen oder überspringen. Ohne Internetverbindung trägst du Wetter und Temperatur direkt nach der Aktivität selbst ein; nachträglich wird es nicht automatisch abgefragt.</p></div></details>
-        <details class="panel more-info"><summary>App-Version, Offline-Nutzung und Grenzen</summary><div class="more-info-body"><h4>Web-/PWA-Version</h4><p>VELOX 0.17.1 bleibt bis zur getesteten Ablösung verfügbar. Die Offline-App-Shell speichert die wichtigsten App-Dateien; Karten und die Kartenbibliothek benötigen weiterhin eine Internetverbindung.</p><h4>Aufzeichnung unter iOS</h4><p>iOS kann Safari oder eine installierte Web-App im Hintergrund anhalten. VELOX hält den Bildschirm während der Aufzeichnung wach (Screen Wake Lock, iOS 16.4 oder neuer), eine zuverlässige GPS-Aufzeichnung bei gesperrtem Bildschirm wird für die PWA aber nicht zugesichert. Für einen Test VELOX im Vordergrund geöffnet lassen.</p><h4>Native Entwicklung</h4><p>Die native SwiftUI-Version wird getrennt vorbereitet und soll GPS, Barometer und lokale Sicherungen direkt über iOS-Frameworks nutzen. Ein Xcode-Build und ein echter iPhone-Test stehen noch aus. Die PWA bleibt bis dahin die nutzbare Version.</p><h4>Externe Dienste</h4><p>Es werden keine kostenpflichtigen APIs oder Abonnements vorausgesetzt. Die Karten- und optionalen Wetterdienste haben eigene Datenschutzbedingungen.</p></div></details>
-        <div class="panel"><span class="eyebrow">VERSION 0.17.1</span><h3>VELOX – Your ride. Your world.</h3><p>Lokaler GPS-Fahrradtracker mit Schwerpunkt Mountainbike · Web-/PWA-Version. Die native iOS-App befindet sich in Vorbereitung und ist noch nicht als lauffähige App bestätigt.</p></div>
+        <details class="panel more-info"><summary>App-Version, Offline-Nutzung und Grenzen</summary><div class="more-info-body"><h4>Web-/PWA-Version</h4><p>VELOX 0.18.0 bleibt bis zur getesteten Ablösung verfügbar. Die Offline-App-Shell speichert die wichtigsten App-Dateien; Karten und die Kartenbibliothek benötigen weiterhin eine Internetverbindung.</p><h4>Aufzeichnung unter iOS</h4><p>iOS kann Safari oder eine installierte Web-App im Hintergrund anhalten. VELOX hält den Bildschirm während der Aufzeichnung wach (Screen Wake Lock, iOS 16.4 oder neuer), eine zuverlässige GPS-Aufzeichnung bei gesperrtem Bildschirm wird für die PWA aber nicht zugesichert. Für einen Test VELOX im Vordergrund geöffnet lassen.</p><h4>Native Entwicklung</h4><p>Die native SwiftUI-Version wird getrennt vorbereitet und soll GPS, Barometer und lokale Sicherungen direkt über iOS-Frameworks nutzen. Ein Xcode-Build und ein echter iPhone-Test stehen noch aus. Die PWA bleibt bis dahin die nutzbare Version.</p><h4>Externe Dienste</h4><p>Es werden keine kostenpflichtigen APIs oder Abonnements vorausgesetzt. Die Karten- und optionalen Wetterdienste haben eigene Datenschutzbedingungen.</p></div></details>
+        <div class="panel"><span class="eyebrow">VERSION 0.18.0</span><h3>VELOX – Your ride. Your world.</h3><p>Lokaler GPS-Fahrradtracker mit Schwerpunkt Mountainbike · Web-/PWA-Version. Die native iOS-App befindet sich in Vorbereitung und ist noch nicht als lauffähige App bestätigt.</p></div>
         <section class="panel" aria-labelledby="impressum-heading">
           <span class="eyebrow">RECHTLICHE ANGABEN</span>
           <h3 id="impressum-heading">Impressum</h3>
@@ -208,12 +259,15 @@
   <script src="./ride-core.js"></script>
   <script src="./charts.js"></script>
   <script src="./wrapped-core.js"></script>
+  <script src="./wrapped-map.js"></script>
   <script src="./wrapped-view.js"></script>
   <script src="./analytics-core.js"></script>
   <script src="./diagnostics-core.js"></script>
   <script src="./diagnostics-view.js"></script>
   <script src="./explorer-storage.js"></script>
   <script src="./explorer-core.js"></script>
+  <script src="./wrapped-report.js"></script>
+  <script src="./wrapped-session.js"></script>
   <script src="./explorer-view.js"></script>
   <script src="./app.js"></script>
   <script src="./analytics-view.js"></script>
