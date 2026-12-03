@@ -1,6 +1,7 @@
 """Local browser integration, using synthetic coordinates and a pre-Explorer IndexedDB."""
 import json
 import math
+from statistics import median
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -65,6 +66,17 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=root)) as htt
     open_explorer(page)
     first=snapshot(page)
     assert first["rides"]==[original] and first["cache"]["rides"][0]["growth"]>399
+    # An unchanged archive revision can still contain the previous algorithm.
+    page.evaluate("""async () => {
+      const open=indexedDB.open("velox-local");
+      const db=await new Promise(r=>open.onsuccess=()=>r(open.result));
+      const tx=db.transaction("explorer","readwrite"),store=tx.objectStore("explorer"),req=store.get("network");
+      req.onsuccess=()=>{const old=req.result;old.network.version=1;old.network.rides[0].growth=-1;store.put(old,"network");};
+      await new Promise((ok,fail)=>{tx.oncomplete=ok;tx.onabort=fail;});db.close();
+    }""")
+    page.reload()
+    open_explorer(page)
+    assert snapshot(page)==first and first["cache"]["version"]==2
     assert page.locator("#xp-info").inner_text()==""
     for layer in ["tracks","network","novel","count","heat","age","quality"]:
         page.locator("#xp-layer").select_option(layer)
@@ -139,6 +151,41 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=root)) as htt
     assert snapshot(other)=={"rides":[],"cache":None}
     open_explorer(page)
     assert snapshot(page)["cache"]["edges"]==[] and snapshot(page)["cache"]["rides"]==[]
+    # Exercise the real map at archive scale, including the first display and buffered redraws.
+    context.set_offline(True)
+    archive=[]
+    for i in range(80):
+        r=ride(f"perf-{i}",i,(i//4)*20/6371000*180/math.pi)
+        r["points"]=[dict(lat=r["points"][0]["lat"],lon=j*5/6371000*180/math.pi,
+            t=r["startedAt"]+j*2000,accuracy=4) for j in range(401)]
+        r["endedAt"]=r["points"][-1]["t"]
+        archive.append(r)
+    other.locator("#backupFile").set_input_files(dict(name="synthetic-archive.json",mimeType="application/json",
+        buffer=json.dumps(dict(app="VELOX",version=1,rides=archive)).encode()))
+    page.wait_for_function('document.querySelector("#xp-status").textContent.startsWith("Ausgewertete Fahrten: 80 ") && document.querySelectorAll("#xp-tour option").length===81',timeout=60000)
+    page.locator("#xp-layer").select_option("heat")
+    assert "40 km" in page.locator("#xp-metrics").inner_text()
+    assert "160 km" in page.locator("#xp-metrics").inner_text()
+    page.bring_to_front()
+    page.locator("#xp-map").scroll_into_view_if_needed()
+    for width in [390,820]:
+        page.set_viewport_size({"width":width,"height":844})
+        samples=page.evaluate("""async () => {
+          const raf=window.requestAnimationFrame.bind(window),times=[];
+          for(let i=0;i<12;i++){
+            const start=performance.now();
+            document.querySelector(i%2?"#xp-out":"#xp-in").click();
+            await new Promise((resolve,reject)=>{
+              const timer=setTimeout(()=>reject(new Error("No animation frame within 5 seconds")),5000);
+              raf(()=>{clearTimeout(timer);resolve();});
+            });
+            times.push(performance.now()-start);
+          }
+          return times;
+        }""")
+        print(f"Heatmap, 32080 fixes, {width}px: zoom to next frame median {median(samples):.1f} ms, "
+              f"max {max(samples):.1f} ms")
+    assert not [url for url in requests if not url.startswith(origin+"/")],requests
     assert not errors,errors
     browser.close()
     http.shutdown()
