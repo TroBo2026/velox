@@ -4,7 +4,7 @@
   else root.VELOXExplorer=build(root.VELOXCore,root.VELOXWrapped);
 })(typeof self==="undefined"?this:self,function(Core,Geo){
   "use strict";
-  const VERSION=1,CELL=24,EPS=1e-7,cosLimit=Math.cos(28*Math.PI/180),strongCos=Math.cos(12*Math.PI/180);
+  const VERSION=2,CELL=24,EPS=1e-7,cosLimit=Math.cos(28*Math.PI/180),strongCos=Math.cos(12*Math.PI/180);
   const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
   const sub=(a,b)=>a.map((v,k)=>v-b[k]);
   const mix=(a,b,t)=>a+(b-a)*t;
@@ -17,22 +17,27 @@
     const origin=Geo.xyz(a),delta=sub(Geo.xyz(b),origin),length=Math.hypot(...delta);
     return {origin,length,unit:delta.map(v=>v/length)};
   }
-  function deviation(point,a,b){
-    const axis=geometry(a,b),offset=sub(Geo.xyz(point),axis.origin);
-    if(axis.length<.001)return Math.hypot(...offset);
-    const d=Math.max(0,Math.min(axis.length,dot(offset,axis.unit)));
-    return Math.hypot(...offset.map((v,i)=>v-d*axis.unit[i]));
-  }
-  // Simplify short, continuous runs only; keep corners and conserve observed arc length.
+  // Simplify short continuous runs, retaining reversals and measured changes of speed.
   function pieces(points,consume){
+    if(points.length<2)return;
+    const vectors=points.map(entry=>Geo.xyz(entry.p));
     function emit(i,j){
-      let worst=1.25,turn=-1;
+      const a=points[i],b=points[j],length=b.m-a.m;
+      const chord=sub(vectors[j],vectors[i]),squared=dot(chord,chord);
+      let worst=1,turn=-1;
       for(let k=i+1;k<j;k++){
-        const d=deviation(points[k].p,points[i].p,points[j].p);
+        const point=points[k],here=vectors[k];
+        if(dot(sub(here,vectors[k-1]),sub(vectors[k+1],here))<0){
+          turn=k;break;
+        }
+        const linearTime=mix(a.p.t,b.p.t,(point.m-a.m)/length);
+        const offset=sub(here,vectors[i]);
+        const f=squared?Math.max(0,Math.min(1,dot(offset,chord)/squared)):0;
+        const deviation=Math.hypot(...offset.map((v,axis)=>v-f*chord[axis]));
+        const d=Math.max(deviation/1.25,Math.abs(point.p.t-linearTime)/250);
         if(d>worst){worst=d;turn=k;}
       }
       if(turn>=0){emit(i,turn);emit(turn,j);return;}
-      const a=points[i],b=points[j],length=b.m-a.m;
       let accuracy=0,missing=false;
       for(let k=i;k<=j;k++){
         const value=points[k].p.accuracy;
@@ -42,7 +47,7 @@
       const n=Math.max(1,Math.ceil(length/10));
       for(let k=0;k<n;k++)consume(between(a.p,b.p,k/n),between(a.p,b.p,(k+1)/n),length/n,accuracy,missing);
     }
-    if(points.length>1)emit(0,points.length-1);
+    emit(0,points.length-1);
   }
   function bucket(point){return point.map(v=>Math.floor(v/CELL));}
   function indexEdge(index,id,e){
@@ -62,13 +67,35 @@
         const t0=-u/du,t1=(1-u)/du;
         const lo=Math.max(0,Math.min(t0,t1)),hi=Math.min(1,Math.max(t0,t1));
         if(hi-lo<EPS)continue;
-        function lateral(t){
-          const s=(u+t*du)*e.length;
-          return Math.hypot(...offset.map((v,k)=>v+t*g.length*g.unit[k]-s*e.unit[k]));
+        const normal=offset.map((v,k)=>v-u*e.length*e.unit[k]);
+        const slope=g.unit.map((v,k)=>g.length*(v-along*e.unit[k]));
+        const lateral=t=>Math.hypot(...normal.map((v,k)=>v+t*slope[k]));
+        const left=lateral(lo),right=lateral(hi);
+        // Intersect the interval with the cylinder about the reference axis.
+        // Squared lateral distance is quadratic along the observed segment.
+        function inside(radius){
+          if(Math.max(left,right)<=radius)return [lo,hi];
+          const rate=dot(slope,slope);
+          if(rate<1e-16)return null;
+          const center=-dot(normal,slope)/rate;
+          const closest=lateral(Math.max(lo,Math.min(hi,center)));
+          if(closest>radius)return null;
+          const half=Math.sqrt(Math.max(0,radius**2-lateral(center)**2)/rate);
+          const start=Math.max(lo,center-half),end=Math.min(hi,center+half);
+          return end-start>EPS?[start,end]:null;
         }
-        const distance=Math.max(lateral(lo),lateral(hi));
         const tolerance=missing||e.missing?2:Math.min(3.5,Math.max(2,Math.min(accuracy,e.accuracy)*.65));
-        if(distance<=tolerance+3)out.push({lo,hi,u,du,distance,id,strong:distance<=tolerance && Math.abs(along)>=strongCos});
+        const margin=missing||e.missing?tolerance+3:
+          Math.max(tolerance+3,Math.min(20,Math.hypot(accuracy,e.accuracy)));
+        const outer=inside(margin);
+        if(!outer)continue;
+        const inner=Math.abs(along)>=strongCos?inside(tolerance):null;
+        function add(start,end,strong){
+          if(end-start>EPS)out.push({lo:start,hi:end,u,du,distance:Math.max(lateral(start),lateral(end)),id,strong});
+        }
+        if(inner){
+          add(outer[0],inner[0],false);add(inner[0],inner[1],true);add(inner[1],outer[1],false);
+        }else add(outer[0],outer[1],false);
       }
     }
     return out;
@@ -81,15 +108,47 @@
     return [p?.t,p?.lat,p?.lon,p?.accuracy,p?.speed];
   }
   async function identity(ride){
-    // The original location/time stream identifies duplicate imports independently of file IDs.
     const raw=ride.rawCapture;
-    const stream=raw?ride.points.slice(0,raw.legacyPointCount).map(signaturePoint).concat(
-      raw.observations.map(o=>[o.timestamp,o.gps.latitude,o.gps.longitude,o.gps.accuracy,o.gps.speed])):ride.points.map(signaturePoint);
-    const source=await digest([ride.startedAt,stream]);
+    const prefix=raw?ride.points.slice(0,raw.legacyPointCount):ride.points;
+    const stream=prefix.map(signaturePoint);
+    const locations=[];
+    let latest=-Infinity;
+    function retain(t,lat,lon){
+      if(t>latest && Core.validPoint({t,lat,lon})){locations.push([t,lat,lon]);latest=t;}
+    }
+    for(const p of prefix)if(p)retain(p.t,p.lat,p.lon);
+    for(const o of raw?.observations??[]){
+      const g=o.gps;
+      stream.push([o.timestamp,g.latitude,g.longitude,g.accuracy,g.speed]);
+      // Mirror the recorder's compatibility projection for first-generation backups.
+      retain(Number.isFinite(o.timestamp) && o.timestamp>0?o.timestamp:o.receivedAt,g.latitude,g.longitude);
+    }
+    const source=await digest([ride.startedAt,locations,locations.length?null:ride.importedFromId??ride.id]);
     const version=Core.versionOf(ride);
     const key=await digest([source,version,Core.ridePauses(ride),ride.endedAt,
-      version===Core.LEGACY && raw?ride.points.map(signaturePoint):null]);
+      version===Core.LEGACY && raw?ride.points.map(signaturePoint):stream]);
     return {ride,source,key};
+  }
+  // A visit may cross a reference edge at several speeds. Only store extra knots
+  // where adjacent linear time maps differ; uniform passages keep two endpoints.
+  function extendVisit(v,lower,upper,end,missing,pos){
+    const from=v.dir>0?v.hi:v.lo,to=v.dir>0?upper:lower;
+    if(v.dir*(to-from)>EPS){
+      const last=v.knots?.at(-1)??[v.dir>0?v.lo:v.hi,v.start];
+      const estimate=mix(last[1],end,(from-last[0])/(to-last[0]));
+      if(Math.abs(estimate-v.end)>1)(v.knots??=[]).push([from,v.end]);
+    }
+    v.lo=Math.min(v.lo,lower);v.hi=Math.max(v.hi,upper);
+    v.end=end;v.missing ||= missing;v.pos=pos;
+  }
+  function visitTime(v,u){
+    let x=v.dir>0?v.lo:v.hi,t=v.start;
+    const finish=v.dir>0?v.hi:v.lo;
+    for(const [next,time] of v.knots??[]){
+      if(v.dir*(u-next)<=0)return mix(t,time,(u-x)/(next-x));
+      x=next;t=time;
+    }
+    return mix(t,v.end,(u-x)/(finish-x));
   }
   function append(network,index,item){
     const {ride,source,key}=item,r=network.rides.length;
@@ -136,7 +195,7 @@
           const e=network.edges[best.id],u0=Math.max(0,Math.min(1,best.u+lo*best.du)),u1=Math.max(0,Math.min(1,best.u+hi*best.du));
           const lower=Math.min(u0,u1),upper=Math.max(u0,u1),dir=Math.sign(best.du),prev=e.visits.at(-1);
           if(prev.r===r && prev.dir===dir && prev.chain===chain && Math.abs(prev.pos-pos-lo*m)<.01){
-            prev.lo=Math.min(prev.lo,lower);prev.hi=Math.max(prev.hi,upper);prev.end=end.t;prev.missing ||= missing;prev.pos=pos+hi*m;
+            extendVisit(prev,lower,upper,end.t,missing,pos+hi*m);
           }else e.visits.push({r,lo:lower,hi:upper,start:start.t,end:end.t,dir,missing,chain,pos:pos+hi*m});
           row.known+=arc;
         }
@@ -197,12 +256,12 @@
         let first=Infinity,last=-Infinity,missing=e.missing;
         const ids=new Set();
         for(const v of active){
-          const t=u=>mix(v.start,v.end,(v.dir>0?u-v.lo:v.hi-u)/(v.hi-v.lo));
           missing ||= v.missing;
-          first=Math.min(first,t(lo),t(hi));last=Math.max(last,t(lo),t(hi));ids.add(v.r);
+          const begin=visitTime(v,lo),end=visitTime(v,hi);
+          first=Math.min(first,begin,end);last=Math.max(last,begin,end);ids.add(v.r);
         }
         out.push({id,lo,hi,a:coord(between(a,b,lo)),b:coord(between(a,b,hi)),m:e.length*(hi-lo),
-          count:active.size,rides:[...ids],first,last,discovery:mix(e.visits[0].start,e.visits[0].end,lo),
+          count:active.size,rides:[...ids],first,last,discovery:visitTime(e.visits[0],lo),
           fresh:selected.has(e.visits[0].r),missing});
       }
     });
