@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.1 – Explorer-Präzision
+
+Kurze Kehrtwenden behalten ihre Befahrungen. Der Explorer schneidet Teilstrecken an seitlichen Toleranzgrenzen und kennzeichnet plausible GPS-Versätze als ungeklärt. Teilstrecken berücksichtigen gemessene Tempowechsel. Alte und neue Sicherungen mit derselben Positions- und Zeitfolge zählen auch bei unterschiedlichen optionalen Sensorfeldern einmal. Netzversion 2 baut den lokalen Ableitungsstand beim Öffnen neu auf.
+
 ## 0.17.0 – Persönliches Streckennetz
 
 Explorer baut aus archivierten Bewegungsintervallen ein lokales, richtungsunabhängiges Wegenetz. Eine Offlinekarte zeigt neue, bekannte und unklare Wege, Befahrungen und Entdeckungszeitpunkte. Der zeitliche Kartenaufbau und die Zeitraumstatistik verwenden denselben Netzstand. Das IndexedDB-Upgrade ergänzt einen Speicher für abgeleitete Daten.
