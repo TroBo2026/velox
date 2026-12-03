@@ -147,7 +147,7 @@
   function renderArchive(entries) {
     const total = window.VELOXAnalytics.aggregate(entries);
     const elapsed = entries.reduce((sum, entry) => sum + entry.calc.elapsedSeconds, 0);
-    const loss = entries.reduce((sum, entry) => sum + (entry.calc.elevationProfile.coveredM > 0 ? entry.calc.elevationLoss : 0), 0);
+    const loss = total.lossM;
     function highest(key, eligible) {
       return entries.reduce((best,entry) => eligible(entry.calc) && (!best || entry.calc[key] > best.calc[key]) ? entry : best, null);
     }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.0 – Wrapped Live und Annual
+
+Wrapped Live verbindet frei wählbare Zeiträume, Tourendetails und die lokale Explorer-Karte. Annual führt ab Dezember freiwillig durch eine Vorschau und archiviert ab Januar vollständige Kalenderjahre. Jahresgrafiken und Sammelkarten entstehen auf dem Gerät.
+
 ## 0.17.1 – Explorer-Präzision
 
 Kurze Kehrtwenden behalten ihre Befahrungen. Der Explorer schneidet Teilstrecken an seitlichen Toleranzgrenzen und kennzeichnet plausible GPS-Versätze als ungeklärt. Teilstrecken berücksichtigen gemessene Tempowechsel. Alte und neue Sicherungen mit derselben Positions- und Zeitfolge zählen auch bei unterschiedlichen optionalen Sensorfeldern einmal. Netzversion 2 baut den lokalen Ableitungsstand beim Öffnen neu auf.

@@ -12,23 +12,25 @@ const legacyRun=ride("legacy-run",1.73e12,2000);legacyRun.activityType="running"
 const els={};const docL={};const dialogAnswers=[];
 class El{constructor(id){this.id=id;this.innerHTML="";this.textContent="";this.style={};this.dataset={};this.listeners={};this.hidden=false;this.disabled=false;this.classList={add(){},remove(){},toggle(){},contains(){return false}};}
  addEventListener(t,f){(this.listeners[t]=this.listeners[t]||[]).push(f)} removeEventListener(){} setAttribute(){} getAttribute(){return null} removeAttribute(){}
+ replaceChildren(){this.innerHTML="";this.textContent=""} append(){} prepend(){} add(){} closest(){return {open:true}}
  querySelector(){return null} appendChild(){} remove(){} click(){} focus(){} getBoundingClientRect(){return{left:0,width:640}}
  querySelectorAll(sel){const m=[...this.innerHTML.matchAll(/data-ride="([^"]+)"/g)];if(sel==="[data-ride]")return m.map(x=>{const e=new El();e.dataset.ride=x[1];els["ride:"+x[1]+":"+this.id]=e;return e});return[]}
  showModal(){const a=dialogAnswers.shift()||"cancel";setTimeout(()=>{this.returnValue=a;(this.listeners.close||[]).forEach(f=>f())},0)}}
-const doc={getElementById:id=>els[id]||(els[id]=new El(id)),querySelectorAll:()=>[],querySelector:()=>null,createElement:()=>new El(),body:new El("body"),head:new El("head"),
+const doc={getElementById:id=>els[id]||(els[id]=new El(id)),querySelectorAll:()=>[],querySelector:()=>null,createElement:()=>new El(),createElementNS:()=>new El(),body:new El("body"),head:new El("head"),
  addEventListener:(t,f)=>{(docL[t]=docL[t]||[]).push(f)},visibilityState:"visible"};
 const geoCbs={};
 const sb={document:doc,navigator:{onLine:false,geolocation:{watchPosition:(ok,err)=>{geoCbs.ok=ok;return 1},clearWatch(){}},storage:{persist:async()=>true,persisted:async()=>false},wakeLock:{request:async()=>({addEventListener(){},release:async()=>{}})}},
+ IDBKeyRange:{bound:(a,b)=>[a,b]},Option:class{},crypto:require("node:crypto").webcrypto,TextEncoder,
  isSecureContext:true,scrollTo(){},addEventListener(){},console,setTimeout,clearTimeout,Date,Math,JSON,Number,String,Array,Object,Map,Set,Promise,Blob:class{},URL,Error,
  indexedDB:{open(){const req={};const db={objectStoreNames:{contains:()=>true},createObjectStore(){},close(){},
   transaction(){const tx={};const mk=fn=>{const r={};setTimeout(()=>{r.result=fn();r.onsuccess&&r.onsuccess()},0);return r};
-   tx.objectStore=name=>name==="explorer"?{get:()=>mk(()=>0),put:()=>mk(()=>0),delete:()=>mk(()=>0)}:({get:id=>mk(()=>data.get(id)),getAll:()=>mk(()=>[...data.values()].map(v=>JSON.parse(JSON.stringify(v)))),put:v=>mk(()=>{data.set(v.id,JSON.parse(JSON.stringify(v)));return v.id}),add:v=>mk(()=>{if(data.has(v.id)){tx.error=new Error("ConstraintError");tx.onerror?.();return;}data.set(v.id,v)}),delete:id=>mk(()=>{data.delete(id)}),clear:()=>mk(()=>data.clear())});
+   tx.objectStore=name=>name==="explorer"?{get:k=>mk(()=>k==="revision"?0:undefined),put:()=>mk(()=>0),delete:()=>mk(()=>0)}:({get:id=>mk(()=>data.get(id)),getAll:()=>mk(()=>[...data.values()].map(v=>JSON.parse(JSON.stringify(v)))),put:v=>mk(()=>{data.set(v.id,JSON.parse(JSON.stringify(v)));return v.id}),add:v=>mk(()=>{if(data.has(v.id)){tx.error=new Error("ConstraintError");tx.onerror?.();return;}data.set(v.id,v)}),delete:id=>mk(()=>{data.delete(id)}),clear:()=>mk(()=>data.clear())});
    setTimeout(()=>tx.oncomplete&&tx.oncomplete(),8);return tx}};
   setTimeout(()=>{req.result=db;req.onsuccess&&req.onsuccess()},0);return req}},
  localStorage:{getItem:()=>null,setItem(){}}};
 sb.window=sb;sb.self=sb;sb.requestAnimationFrame=f=>setTimeout(f,0);
 const ctx=vm.createContext(sb);
-for(const f of["explorer-storage.js","gps-source.js","sensor-core.js","elevation-core.js","ride-core.js","analytics-core.js","charts.js","wrapped-core.js","wrapped-view.js","app.js","analysis-pro.js"])vm.runInContext(fs.readFileSync(R+f,"utf8"),ctx,{filename:f});
+for(const f of["explorer-storage.js","gps-source.js","sensor-core.js","elevation-core.js","ride-core.js","analytics-core.js","charts.js","wrapped-core.js","explorer-core.js","wrapped-report.js","wrapped-session.js","wrapped-map.js","wrapped-view.js","app.js","analysis-pro.js"])vm.runInContext(fs.readFileSync(R+f,"utf8"),ctx,{filename:f});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.log("  ✓",m)};
 (async()=>{
@@ -59,7 +61,8 @@ const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.l
  const offlineSegmentCount=()=> (els.detailMap.innerHTML.split('<g class="offline-route-lines">')[1]?.split("</g>")[0]?.match(/<polyline/g)||[]).length;
  const segmentsBeforePause=offlineSegmentCount();
  // Wrapped
- docL.click.forEach(f=>f({target:{closest:()=>({dataset:{page:"wrapped"}})},preventDefault(){}}));await sleep(300);
+ doc.getElementById("wr-period").value="month";
+ docL.click.forEach(f=>f({target:{closest:()=>({dataset:{page:"wrapped"}})},preventDefault(){}}));await sleep(600);
  ok(/Persönliche Rekorde/.test(els.wrappedContent.innerHTML)&&!/NaN|undefined/.test(els.wrappedContent.innerHTML),"Wrapped gerendert ohne NaN/undefined");
  // Fahrradmodus ist der einzige verfügbare Aufzeichnungsmodus.
  els.startRide.listeners.click[0]();

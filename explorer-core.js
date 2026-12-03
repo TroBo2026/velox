@@ -218,7 +218,7 @@
     }
     pieces(block,consume);
   }
-  async function build(rides,cached){
+  async function representatives(rides){
     const sorted=rides.filter(r=>Geo.rideYear(r)!==null && Array.isArray(r.points)).sort((a,b)=>
       a.startedAt-b.startedAt || Number(!!a.importedFromId)-Number(!!b.importedFromId) || (String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0));
     const items=[],seen=new Set();
@@ -226,6 +226,10 @@
       const item=await identity(ride);
       if(!seen.has(item.source)){items.push(item);seen.add(item.source);}
     }
+    return {items,duplicates:sorted.length-items.length};
+  }
+  async function build(rides,cached){
+    const {items,duplicates}=await representatives(rides);
     const reuse=cached?.version===VERSION && cached.rides.length<=items.length && cached.rides.every((r,i)=>r.key===items[i].key && r.id===items[i].ride.id);
     const network=reuse?cached:{version:VERSION,rides:[],edges:[]};
     const count=network.rides.length,index=new Map();
@@ -234,7 +238,7 @@
       for(const item of items.slice(count))append(network,index,item);
     }
     for(let i=0;i<count;i++)network.rides[i].name=items[i].ride.name||"Fahrradtour";
-    network.duplicates=sorted.length-items.length;
+    network.duplicates=duplicates;
     return {network,processed:items.length-count};
   }
 
@@ -285,5 +289,5 @@
     }
     return cells.size;
   }
-  return {VERSION,build,sections,coverage};
+  return {VERSION,build,representatives,sections,coverage};
 });
