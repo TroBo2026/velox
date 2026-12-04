@@ -207,3 +207,16 @@ test("one-second synthetic ride with stationary drift, accuracy tails and a rece
   near(length(visible(n)),x,.05);
 
 });
+
+test("dashboard selection matches Explorer identity including unrelated rides with the same start",async()=>{
+  const baseRide=ride("original",0,line(0,0,6,0,10));
+  const copy={...baseRide,id:"copy",importedFromId:"original"};
+  const distinct=ride("other",0,line(0,100,6,0,10));
+  const singleton=ride("single",1,line(0,0,6,0,10));
+  const records=[singleton,copy,distinct,baseRide,{...singleton,id:"pending",status:"paused"},
+    {...distinct,id:"legacy-run",activityType:"running"}];
+  const canonical=(await X.representatives(records)).items.map(item=>item.ride.id).sort();
+  const selected=await X.summaryRides(records);
+  assert.deepEqual(selected.map(r=>r.id).sort(),canonical);
+  assert.deepEqual(selected.map(r=>r.id),["single","other","original"]);
+});

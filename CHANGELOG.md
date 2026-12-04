@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.0 – Navigation und Aufzeichnungssicherheit
+
+Home, Touren, Tracken, Explorer und Mehr erschließen die vorhandenen Werkzeuge. Home und Analytics verwenden dieselben Archivkennzahlen. Die Darstellung gilt appweit. Web Locks schützen aktive Aufzeichnungen zwischen Fenstern. Die Offline-Shell wird als vollständiges Paket installiert.
+
 ## 0.18.0 – Wrapped Live und Annual
 
 Wrapped Live verbindet frei wählbare Zeiträume, Tourendetails und die lokale Explorer-Karte. Annual führt ab Dezember freiwillig durch eine Vorschau und archiviert ab Januar vollständige Kalenderjahre. Jahresgrafiken und Sammelkarten entstehen auf dem Gerät.

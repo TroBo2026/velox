@@ -9,10 +9,12 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-180.png">
+  <script src="./appearance.js"></script>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./velox-extras.css">
   <link rel="stylesheet" href="./velox-polish.css">
   <link rel="stylesheet" href="./wrapped.css">
+  <link rel="stylesheet" href="./design-system.css">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -58,32 +60,53 @@
 <symbol id="wr-x" viewBox="0 0 24 24">  <path d="M18 6 6 18" />
   <path d="m6 6 12 12" />
 </symbol>
+<symbol id="wr-house" viewBox="0 0 24 24">
+  <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+  <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+</symbol>
+<symbol id="wr-map" viewBox="0 0 24 24">
+  <path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" />
+  <path d="M15 5.764v15" />
+  <path d="M9 3.236v15" />
+</symbol>
+<symbol id="wr-ellipsis" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="1" />
+  <circle cx="19" cy="12" r="1" />
+  <circle cx="5" cy="12" r="1" />
+</symbol>
+<symbol id="wr-plus" viewBox="0 0 24 24">
+  <path d="M5 12h14" />
+  <path d="M12 5v14" />
+</symbol>
+<symbol id="wr-minus" viewBox="0 0 24 24">
+  <path d="M5 12h14" />
+</symbol>
+<symbol id="wr-arrow-up-right" viewBox="0 0 24 24">
+  <path d="M7 7h10v10" />
+  <path d="M7 17 17 7" />
+</symbol>
   </defs></svg>
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#" data-page="home" aria-label="VELOX Startseite"><span class="brand-mark">V</span><span>VELOX</span></a>
-      <div class="topbar-right"><span class="local-indicator"><i></i> LOKAL</span><button class="icon-button" id="installHint" aria-label="Installationshinweis" title="Zum Home-Bildschirm hinzufügen"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+      <div class="topbar-right"><span class="local-indicator"><i></i> LOKAL</span><button class="icon-button" id="installHint" aria-label="Installationshinweis" title="Zum Home-Bildschirm hinzufügen"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-plus"></use></svg></button></div>
     </header>
 
     <main id="appMain">
       <section class="page active" id="page-home">
-        <div class="hero">
-          <div class="eyebrow">DEIN RAD. DEINE DATEN.</div>
-          <h1>Bereit für<br><em>deine nächste Tour?</em></h1>
-          <p>Deine Tour. Präzise aufgezeichnet. Lokal gespeichert.</p>
-          <button class="primary-button start-button cycling-home-action" id="startRide" type="button"><span class="button-play">▶</span><span>Fahrradtour starten</span><span class="button-arrow">↗</span></button>
-        </div>
+        <header class="home-heading"><div><span class="eyebrow">HOME</span><h1>Deine Übersicht</h1></div>
+          <button class="primary-button compact" id="startRide" type="button"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-play"></use></svg><span id="homeTrackLabel">Tour starten</span></button></header>
         <div id="backupHint" class="vx-hint" role="status" hidden></div>
-        <div class="section-heading"><div><span class="eyebrow">ÜBERSICHT</span><h2>Deine Tour</h2></div><span class="period-pill">Gesamt</span></div>
+        <h2 class="group-title">Gesamtes Archiv</h2>
         <div class="metric-grid">
-          <article class="metric-card"><span>Gesamtdistanz</span><strong id="totalDistance">0,0 <small>km</small></strong><small class="metric-foot">Alle gespeicherten Fahrradtouren</small></article>
+          <article class="metric-card"><span>Gesamtdistanz</span><strong id="totalDistance">0,0 <small>km</small></strong><small class="metric-foot">Auswertbare GPS-Strecke</small></article>
           <article class="metric-card"><span>Fahrzeit</span><strong id="totalTime">0 <small>h</small></strong><small class="metric-foot">Bewegungszeit</small></article>
           <article class="metric-card"><span>Höhenmeter</span><strong id="totalElevation">0 <small>m</small></strong><small class="metric-foot">Aufstieg gesamt</small></article>
-          <article class="metric-card"><span>Fahrradtouren</span><strong id="totalRides">0</strong><small class="metric-foot">Einzeln gespeichert</small></article>
+          <article class="metric-card"><span>Fahrradtouren</span><strong id="totalRides">0</strong><small class="metric-foot">Abgeschlossene Touren</small></article>
         </div>
-        <button class="secondary-button xp-entry" data-page="wrapped">Wrapped · Mein Rückblick</button>
-        <button class="secondary-button xp-entry" data-page="explorer">Mein Streckennetz öffnen</button>
-        <div class="section-heading recent-heading"><div><span class="eyebrow">ARCHIV</span><h2>Letzte Touren</h2></div><button class="text-button" data-page="rides">Alle anzeigen <svg class="ui-icon inline-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button></div>
+        <div class="home-links"><button class="section-link" data-page="stats"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-layers"></use></svg><span><strong>Analytics</strong><small>Zeiträume und Entwicklungen</small></span></button>
+          <button class="section-link" data-page="wrapped"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-route"></use></svg><span><strong>Wrapped</strong><small>Live und Jahresrückblick</small></span></button></div>
+        <div class="section-heading recent-heading"><div><span class="eyebrow">ARCHIV</span><h2>Letzte Touren</h2></div><button class="text-button" data-page="rides">Alle anzeigen <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-arrow-up-right"></use></svg></button></div>
         <div id="recentRides" class="ride-list"><div class="empty-state">Noch keine Fahrradtouren vorhanden.<br>Starte deine erste VELOX-Aufzeichnung.</div></div>
       </section>
 
@@ -91,36 +114,38 @@
         <div class="page-title"><span class="eyebrow" id="trackPageEyebrow">RAD-AUFZEICHNUNG</span><h1 id="trackPageTitle">Deine Fahrt</h1></div>
         
         <div class="tracking-status"><span class="status-dot" id="trackingDot"></span><span id="trackingStatus" role="status" aria-live="polite">Bereit</span><span id="gpsAccuracy" class="accuracy">GPS nicht aktiv</span></div>
-        <aside class="ride-device-note" aria-label="Hinweis zur GPS-Aufzeichnung"><strong>iPhone-Aufzeichnung</strong><span>VELOX während der Tour geöffnet lassen und das Display möglichst nicht sperren. iOS kann GPS im Hintergrund unterbrechen. Deine Messpunkte werden lokal auf diesem iPhone gespeichert – auch ohne Internet.</span></aside>
-        <button class="primary-button start-button track-start-button" id="trackStartRide" type="button"><span class="button-play">▶</span><span data-start-label>Fahrt starten</span><span class="button-arrow">↗</span></button>
+        <aside class="ride-device-note" aria-label="Hinweis zur GPS-Aufzeichnung"><strong>iPhone-Aufzeichnung</strong><span>Für durchgehendes GPS VELOX im Vordergrund lassen. iOS kann die Aufnahme bei gesperrtem Display unterbrechen. GPS-Punkte werden auch offline gespeichert.</span></aside>
+        <button class="primary-button start-button track-start-button" id="trackStartRide" type="button"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-play"></use></svg><span data-start-label>Fahrt starten</span></button>
         <div class="live-distance"><strong id="liveDistance">0,00</strong><span>KM</span></div>
+        <div class="tracking-actions"><button class="secondary-button" id="pauseRide" disabled>Pause</button><button class="danger-button" id="stopRide" disabled>Fahrt beenden</button></div>
         <div class="live-grid">
-          <div><span id="liveSpeedLabel">Geschwindigkeit</span><strong id="liveSpeed">0,0 <small>km/h</small></strong></div>
-          <div><span id="liveDurationLabel">Fahrzeit</span><strong id="liveDuration">00:00:00</strong></div>
-          <div><span>Höhenmeter</span><strong id="liveElevation">0 <small>m</small></strong></div>
-          <div><span id="liveAverageLabel">Ø Geschwindigkeit</span><strong id="liveAverage">0,0 <small>km/h</small></strong></div>
-          <div><span>Aktuelle Höhe</span><strong id="liveAltitude">– <small>m</small></strong></div>
+          <div><span id="liveSpeedLabel">Geschwindigkeit</span><strong id="liveSpeed">– <small>km/h</small></strong></div>
+          <div><span id="liveDurationLabel">Zeit ohne Pause</span><strong id="liveDuration">00:00:00</strong></div>
+          <div><span>Höhenmeter</span><strong id="liveElevation">– <small>m</small></strong></div>
+          <div><span id="liveAverageLabel">Ø Geschwindigkeit</span><strong id="liveAverage">– <small>km/h</small></strong></div>
+          <div><span>Letzte gemessene Höhe</span><strong id="liveAltitude">– <small>m</small></strong></div>
           <div><span>Aktuelle Steigung</span><strong id="liveGrade">– <small>%</small></strong></div>
           <div id="liveMovingRatioTile"><span id="liveMovingRatioLabel">Fahranteil</span><strong id="liveMovingRatio">– <small>%</small></strong></div>
           <div><span>GPS-Höhenqualität</span><strong id="liveAltitudeQuality">–</strong></div>
         </div>
         <div class="map-wrap"><div id="liveMap" class="map"></div><div class="map-caption" id="liveMapCaption">GPS-STRECKENVERLAUF</div><button class="map-tool-button vx-follow active" id="mapFollow" type="button" aria-pressed="true">Folgen: an</button></div>
-        <div class="tracking-actions"><button class="secondary-button" id="pauseRide" disabled>Pause</button><button class="danger-button" id="stopRide" disabled>Fahrt beenden</button></div>
         <div class="panel sensor-panel"><span class="eyebrow">SENSORSTATUS</span><div class="sensor-status-grid"><div><span>GPS-Höhe</span><strong id="sensorGpsStatus">Wird geprüft …</strong></div><div><span>Barometer</span><strong id="sensorBarometerStatus">In dieser Web-App nicht verfügbar</strong></div><div><span>Höhenquelle</span><strong id="sensorAltitudeSource">Noch keine Messung</strong></div><div><span>Bildschirm</span><strong id="sensorWakeStatus">Nicht aktiv</strong></div></div></div>
       </section>
 
       <section class="page" id="page-rides">
-        <div class="page-title"><span class="eyebrow">DEIN ARCHIV</span><h1>Fahrradtouren</h1></div>
+        <div class="page-title"><span class="eyebrow">DEIN ARCHIV</span><h1>Touren</h1></div>
+        <button class="secondary-button" id="tourCompare">Touren vergleichen</button>
         <div id="allRides" class="ride-list"><div class="empty-state">Noch keine gespeicherten Aktivitäten.</div></div>
+        <button id="moreRides" class="secondary-button" hidden>Weitere Touren anzeigen</button>
       </section>
 
       <section class="page" id="page-detail">
-        <button class="back-button" data-page="rides"><svg class="ui-icon inline-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6M9 12h12"/></svg> Zurück zu Touren</button>
+        <button class="back-button" data-page="rides"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-chevron-left"></use></svg> Zurück zu Touren</button>
         <div id="rideDetail"></div>
       </section>
 
       <section class="page" id="page-diagnostics" aria-labelledby="diag-title">
-        <button class="back-button" id="diag-back">← Zur Fahrt</button>
+        <button class="back-button" id="diag-back"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-chevron-left"></use></svg> Zurück</button>
         <div class="page-title"><h1 id="diag-title">Diagnosezentrum</h1><p id="diag-ride"></p></div>
         <div class="diag-layout">
           <section class="panel diag-panel"><h2>Streckenkarte</h2>
@@ -131,7 +156,7 @@
           <section class="panel diag-panel"><h2>Replay</h2>
             <div class="diag-tools"><button id="diag-play" class="primary-button">Abspielen</button><label>Tempo <select id="diag-rate"><option>1</option><option>4</option><option>16</option><option>60</option></select> ×</label></div>
             <label>Zeitachse <input type="range" id="diag-time" min="0" step="1" value="0"></label><output id="diag-clock"></output>
-            <div class="diag-tools"><label>Messpunkt <input type="number" min="1" step="1" id="diag-index"></label><button id="diag-prev" aria-label="Vorheriger Messpunkt">←</button><button id="diag-next" aria-label="Nächster Messpunkt">→</button></div>
+            <div class="diag-tools"><label>Messpunkt <input type="number" min="1" step="1" id="diag-index"></label><button id="diag-prev" aria-label="Vorheriger Messpunkt"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-chevron-left"></use></svg></button><button id="diag-next" aria-label="Nächster Messpunkt"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-chevron-right"></use></svg></button></div>
             <dl class="diag-data" id="diag-point"></dl><details id="diag-source"><summary>Gespeicherten Quelleintrag ansehen</summary><pre id="diag-original"></pre></details>
           </section>
           <section class="panel diag-panel"><h2>Messverlauf</h2><div class="diag-tools"><label>Diagramm <select id="diag-series"></select></label><label>Ausschnitt <select id="diag-window"><option value="1">Alle Punkte</option><option value="4">¼</option><option value="16">¹⁄₁₆</option></select></label></div>
@@ -150,7 +175,7 @@
       </section>
 
       <section class="page" id="page-explorer">
-        <header class="page-title"><button class="secondary-button compact" data-page="stats">← Zur Analyse</button><h1>Explorer</h1></header>
+        <header class="page-title"><h1>Explorer</h1></header>
         <div class="panel xp-panel">
           <div class="analytics-heading"><h2>Mein Streckennetz</h2><button class="map-tool-button" id="xp-rebuild">Neu berechnen</button></div>
           <p class="small-note" id="xp-status" role="status"></p>
@@ -160,17 +185,22 @@
             <label>Tour<select id="xp-tour"></select></label></div>
           <canvas id="xp-map" tabindex="0" aria-label="Persönliches Streckennetz. Antippen oder Abschnitt über die Auswahlliste wählen."></canvas>
           <p id="xp-legend" class="small-note"></p>
-          <div class="map-toolbar"><button id="xp-out" aria-label="Verkleinern">−</button><button id="xp-in" aria-label="Vergrößern">+</button><button id="xp-fit">Gesamte Auswahl</button></div>
+          <div class="map-toolbar"><button id="xp-out" aria-label="Verkleinern"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-minus"></use></svg></button><button id="xp-in" aria-label="Vergrößern"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-plus"></use></svg></button><button id="xp-fit">Gesamte Auswahl</button></div>
           <label class="xp-range">Kartenaufbau bis <output id="xp-date-label"></output><input id="xp-time" type="range" min="0" value="0" step="1"></label>
           <label class="xp-range">Abschnitt auswählen<input id="xp-section" type="range" min="0" value="0" step="1"></label><div id="xp-info" aria-live="polite"></div>
         </div>
         <section class="panel"><h2>Erkundung im Zeitraum</h2><div id="xp-metrics" class="analytics-kpis"></div>
           <div class="analytics-controls"><label>Diagramm<select id="xp-chart"><option value="growth">Netzwachstum</option><option value="fresh">Neu erkundete Wege</option><option value="count">Befahrungshäufigkeit</option><option value="discovery">Entdeckungsverlauf</option></select></label>
           <label>Gruppieren<select id="xp-group"><option value="tour">Tour</option><option value="month">Monat</option><option value="year">Jahr</option></select></label></div><div id="xp-bars"></div></section>
+        <div class="panel personal-map-panel"><span class="eyebrow">DEINE STRECKEN</span><h3>Persönliche Routenkarte</h3>
+          <details id="personalBase"><summary>Straßenkarte laden · Ausschnitt an OpenStreetMap senden</summary>
+          <div class="map-toolbar"><label class="map-select-label">ZEITRAUM<select id="mapDateFilter" aria-label="Zeitraum der Routenkarte"><option value="all">Alle Fahrradtouren</option><option value="30">Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option><option value="year">Letztes Jahr</option></select></label><button class="map-tool-button" id="mapHeatToggle" type="button" aria-pressed="false">Dichte</button><button class="map-tool-button" id="mapFit" type="button">Alles zeigen</button></div>
+          <div id="personalMap" class="detail-map"></div><div id="personalRideFilters" class="map-ride-filters" aria-label="Einzelne Fahrradtouren ein- oder ausblenden"></div></details>
+</div>
       </section>
 
       <section class="page" id="page-stats">
-        <div class="page-title"><span class="eyebrow">VELOX ANALYTICS</span><h1>Fahrtenanalyse</h1></div>
+        <div class="page-title"><span class="eyebrow">VELOX ANALYTICS</span><h1>Analytics</h1></div>
         <section class="panel analytics-board" id="analyticsBoard" aria-label="Archiv im Zeitverlauf">
           <div class="analytics-heading"><h2>Dein Fahrtenarchiv</h2><button class="map-tool-button" type="button" id="vxProRefresh">Aktualisieren</button></div>
           <div class="analytics-controls">
@@ -182,7 +212,7 @@
           <div class="analytics-controls"><label>Entwicklung<select id="analyticsMetric"><option value="distanceM">Streckendistanz</option><option value="gainM">Höhengewinn</option><option value="movingSeconds">Bewegungszeit</option><option value="averageKmh">Ø Fahrtempo</option><option value="count">Anzahl Fahrten</option></select></label>
             <label>Gruppieren nach<select id="analyticsGroup"><option value="day">Tag</option><option value="week">Woche</option><option value="month" selected>Monat</option><option value="year">Jahr</option></select></label></div>
           <div id="analyticsHistory"></div>
-          <details><summary>Touren im Zeitraum vergleichen</summary><div id="analyticsCompare"></div>
+          <details id="tourComparison"><summary>Touren im Zeitraum vergleichen</summary><div id="analyticsCompare"></div>
             <div class="analytics-controls"><label>Erste Tour<select id="analyticsA"></select></label><label>Zweite Tour<select id="analyticsB"></select></label></div><div id="analyticsPair"></div></details>
           <div class="analytics-controls"><label>Aktivität<select id="vxProRide"></select></label><button id="analyticsOpen" class="secondary-button">Detailanalyse öffnen</button></div>
           <details id="analyticsAdvanced"><summary>Erweiterte Statistik</summary><label class="split-control">Abschnittslänge<select id="vxProSplit"><option value="1">1 km</option><option value="5" selected>5 km</option><option value="10">10 km</option></select></label><div id="vxProResult"></div></details>
@@ -197,11 +227,7 @@
         <div class="panel ride-comparison-panel"><span class="eyebrow">TOURENVERGLEICH</span><h3>Deine letzten Fahrradtouren</h3><div id="rideComparison"><p class="small-note">Mindestens zwei gespeicherte Aktivitäten erforderlich.</p></div></div>
 
         </details>
-        <div class="panel personal-map-panel"><span class="eyebrow">DEINE STRECKEN</span><h3>Persönliche Routenkarte</h3><button class="primary-button xp-entry" data-page="explorer">Streckennetz im Explorer öffnen</button>
-          <details id="personalBase"><summary>Straßenkarte laden · Ausschnitt an OpenStreetMap senden</summary>
-          <div class="map-toolbar"><label class="map-select-label">ZEITRAUM<select id="mapDateFilter" aria-label="Zeitraum der Routenkarte"><option value="all">Alle Fahrradtouren</option><option value="30">Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option><option value="year">Letztes Jahr</option></select></label><button class="map-tool-button" id="mapHeatToggle" type="button" aria-pressed="false">Dichte</button><button class="map-tool-button" id="mapFit" type="button">Alles zeigen</button></div>
-          <div id="personalMap" class="detail-map"></div><div id="personalRideFilters" class="map-ride-filters" aria-label="Einzelne Fahrradtouren ein- oder ausblenden"></div></details>
-</div>
+
 
       </section>
 
@@ -227,15 +253,16 @@
 
       <section class="page" id="page-settings">
         <div class="page-title"><span class="eyebrow">KONTROLLE</span><h1>Mehr</h1><p>Daten, Sicherungen und Informationen.</p></div>
-        <div class="panel setting-row wrapped-shortcut"><div><span class="eyebrow">PERSÖNLICHER RÜCKBLICK</span><h3>VELOX Wrapped</h3><p>Deine Jahreskilometer, neu entdeckten Wege und teilbare Jahresgrafik.</p></div><button class="secondary-button compact" type="button" data-page="wrapped">Öffnen</button></div>
-        <div class="panel setting-row"><div><h3>Daten exportieren</h3><p>Alle Fahrradtouren als JSON-Sicherung speichern.</p></div><button class="secondary-button compact" id="exportBackup">Export</button></div>
+        <div class="panel setting-row"><label for="appTheme">Darstellung</label><select id="appTheme"><option value="system">Systemeinstellung</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></div>
+        <details class="panel more-info" id="diagnosticTools"><summary>Diagnostics und Algorithmuslabor</summary><div class="more-info-body"><label for="toolRide">Gespeicherte Tour</label><select id="toolRide"></select><div class="diag-tools"><button class="secondary-button" id="toolDiagnostics" disabled>Diagnose öffnen</button><button class="secondary-button" id="toolLab" disabled>Algorithmuslabor öffnen</button></div></div></details>
+        <div class="panel setting-row"><div><h3>Daten exportieren</h3><p>Alle gespeicherten Aktivitäten einschließlich älterer Formate als JSON-Sicherung speichern.</p></div><button class="secondary-button compact" id="exportBackup">Export</button></div>
         <div class="panel setting-row"><div><h3>Daten importieren</h3><p>Eine zuvor exportierte VELOX-Sicherung einlesen.</p></div><button class="secondary-button compact" id="importBackup">Import</button><input id="backupFile" type="file" accept="application/json,.json" hidden></div>
         <div class="panel setting-row"><div><h3>Alle Daten löschen</h3><p>Entfernt alle lokal gespeicherten Fahrradtouren unwiderruflich.</p></div><button class="danger-outline compact" id="deleteAll">Löschen</button></div>
         <div class="panel"><span class="eyebrow">SPEICHERSCHUTZ</span><p id="storageStatus">Wird geprüft …</p></div>
         <details class="panel more-info"><summary>Messwerte und Sensoren</summary><div class="more-info-body"><h4>GPS und Höhenprofil</h4><p>Distanz und Geschwindigkeit werden aus gültigen GPS-Positionen und Zeitstempeln berechnet. VELOX verwirft unplausible Sprünge, große Messlücken und ungeeignete Genauigkeitswerte. Stillstand wird zusätzlich über die vom iPhone gemeldete GPS-Geschwindigkeit erkannt, damit GPS-Rauschen an der Ampel keine Strecke erzeugt.</p><p>GPS-Höhenwerte schwanken stark. VELOX entfernt Ausreißer, glättet die Höhe über die Strecke (nicht über die Zeit), tastet sie alle 25 m ab und zählt Auf- und Abstieg erst ab einer Mindeständerung von etwa 2,5 bis 6 m, je nach gemeldeter Genauigkeit. Das Ergebnis bleibt eine Näherung, keine vermessene Höhenreferenz. Steigungen werden über mindestens 50 m Strecke berechnet.</p><h4>Barometer</h4><p>Safari stellt keinen verlässlichen Zugriff auf den iPhone-Drucksensor bereit. Die Web-App zeichnet deshalb keine nativen Barometerwerte auf. Die native iOS-Version soll Core Motion verwenden, sofern das Gerät den Sensor tatsächlich bereitstellt. Core Motion liefert zunächst relative Höhenänderung und Luftdruck, nicht automatisch die absolute Höhe über dem Meeresspiegel.</p><h4>Weitere Sensoren</h4><p>Kompass, Gyroskop, Beschleunigung, Herzfrequenz, Leistung, Trittfrequenz und Kalorien werden nur angezeigt, wenn eine passende echte Datenquelle vorhanden ist. Telefonbewegung allein ist keine verlässliche Messung der Fahrradbeschleunigung oder Schräglage.</p></div></details>
         <details class="panel more-info"><summary>Speicherung, Export und Datenschutz</summary><div class="more-info-body"><h4>Lokale Aktivitätsdaten</h4><p>Die Web-Version speichert Aktivitäten lokal im Browser in IndexedDB. VELOX besitzt keinen eigenen Aktivitätsserver und benötigt kein Konto. VELOX bittet den Browser um dauerhaften Speicher; ob iOS das zusagt, steht oben unter „Speicherschutz“. Vor dem Löschen von Browserdaten oder einer Neuinstallation solltest du unter „Daten exportieren“ eine JSON-Sicherung erstellen. Ab 14 Tagen ohne Sicherung erinnert dich die Startseite daran.</p><h4>Import</h4><p>Der JSON-v1-Import ergänzt Aktivitäten, ohne bestehende Datensätze zu überschreiben. Bei einer ID-Kollision wird die importierte Aktivität mit einer neuen ID gespeichert. GPX- und JSON-Dateien bleiben unabhängig von der späteren nativen App nutzbar.</p><h4>Karten und Wetter</h4><p>Kartenkacheln werden bei Bedarf von OpenStreetMap geladen, die Kartenbibliothek Leaflet von unpkg.com. Wetterdaten werden nur nach deiner Zustimmung mit Aktivitätsdatum und einer repräsentativen GPS-Position bei Open-Meteo abgefragt. Lehnst du ab, kannst du Angaben manuell ergänzen oder überspringen. Ohne Internetverbindung trägst du Wetter und Temperatur direkt nach der Aktivität selbst ein; nachträglich wird es nicht automatisch abgefragt.</p></div></details>
-        <details class="panel more-info"><summary>App-Version, Offline-Nutzung und Grenzen</summary><div class="more-info-body"><h4>Web-/PWA-Version</h4><p>VELOX 0.18.0 bleibt bis zur getesteten Ablösung verfügbar. Die Offline-App-Shell speichert die wichtigsten App-Dateien; Karten und die Kartenbibliothek benötigen weiterhin eine Internetverbindung.</p><h4>Aufzeichnung unter iOS</h4><p>iOS kann Safari oder eine installierte Web-App im Hintergrund anhalten. VELOX hält den Bildschirm während der Aufzeichnung wach (Screen Wake Lock, iOS 16.4 oder neuer), eine zuverlässige GPS-Aufzeichnung bei gesperrtem Bildschirm wird für die PWA aber nicht zugesichert. Für einen Test VELOX im Vordergrund geöffnet lassen.</p><h4>Native Entwicklung</h4><p>Die native SwiftUI-Version wird getrennt vorbereitet und soll GPS, Barometer und lokale Sicherungen direkt über iOS-Frameworks nutzen. Ein Xcode-Build und ein echter iPhone-Test stehen noch aus. Die PWA bleibt bis dahin die nutzbare Version.</p><h4>Externe Dienste</h4><p>Es werden keine kostenpflichtigen APIs oder Abonnements vorausgesetzt. Die Karten- und optionalen Wetterdienste haben eigene Datenschutzbedingungen.</p></div></details>
-        <div class="panel"><span class="eyebrow">VERSION 0.18.0</span><h3>VELOX – Your ride. Your world.</h3><p>Lokaler GPS-Fahrradtracker mit Schwerpunkt Mountainbike · Web-/PWA-Version. Die native iOS-App befindet sich in Vorbereitung und ist noch nicht als lauffähige App bestätigt.</p></div>
+        <details class="panel more-info"><summary>App-Version, Offline-Nutzung und Grenzen</summary><div class="more-info-body"><h4>Web-/PWA-Version</h4><p>VELOX 0.19.0 bleibt bis zur getesteten Ablösung verfügbar. Die Offline-App-Shell speichert die wichtigsten App-Dateien; Karten und die Kartenbibliothek benötigen weiterhin eine Internetverbindung.</p><h4>Aufzeichnung unter iOS</h4><p>iOS kann Safari oder eine installierte Web-App im Hintergrund anhalten. VELOX hält den Bildschirm während der Aufzeichnung wach (Screen Wake Lock, iOS 16.4 oder neuer), eine zuverlässige GPS-Aufzeichnung bei gesperrtem Bildschirm wird für die PWA aber nicht zugesichert. Für einen Test VELOX im Vordergrund geöffnet lassen.</p><h4>Native Entwicklung</h4><p>Die native SwiftUI-Version wird getrennt vorbereitet und soll GPS, Barometer und lokale Sicherungen direkt über iOS-Frameworks nutzen. Ein Xcode-Build und ein echter iPhone-Test stehen noch aus. Die PWA bleibt bis dahin die nutzbare Version.</p><h4>Externe Dienste</h4><p>Es werden keine kostenpflichtigen APIs oder Abonnements vorausgesetzt. Die Karten- und optionalen Wetterdienste haben eigene Datenschutzbedingungen.</p></div></details>
+        <div class="panel"><span class="eyebrow">VERSION 0.19.0</span><h3>VELOX – Your ride. Your world.</h3><p>Lokaler GPS-Fahrradtracker mit Schwerpunkt Mountainbike · Web-/PWA-Version. Die native iOS-App befindet sich in Vorbereitung und ist noch nicht als lauffähige App bestätigt.</p></div>
         <section class="panel" aria-labelledby="impressum-heading">
           <span class="eyebrow">RECHTLICHE ANGABEN</span>
           <h3 id="impressum-heading">Impressum</h3>
@@ -245,11 +272,11 @@
     </main>
 
     <nav class="bottom-nav" aria-label="Hauptnavigation">
-      <button class="nav-item selected" data-page="home"><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z"/></svg></span><small>Start</small></button>
-      <button class="nav-item" data-page="rides"><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h12v16H8zM4 8v12h12M11 8h6M11 12h6M11 16h6"/></svg></span><small>Aktivitäten</small></button>
-      <button class="nav-item nav-start" data-page="track"><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><small>Track</small></button>
-      <button class="nav-item" data-page="stats"><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h3l3-8 4 10 3-7h5"/></svg></span><small>Analyse</small></button>
-      <button class="nav-item" data-page="settings"><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.5 2.6-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-3l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.5-2.6 1.4-1.1a8 8 0 0 1 0-1.8l-1.4-1.1 1.5-2.6 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h3l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.5 2.6-1.4 1.1a8 8 0 0 1 0 1.8z"/></svg></span><small>Mehr</small></button>
+      <button class="nav-item selected" data-page="home" aria-current="page"><span><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-house"></use></svg></span><small>Home</small></button>
+      <button class="nav-item" data-page="rides"><span><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-route"></use></svg></span><small>Touren</small></button>
+      <button class="nav-item nav-start" data-page="track"><span><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-play"></use></svg></span><small>Tracken</small></button>
+      <button class="nav-item" data-page="explorer"><span><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-map"></use></svg></span><small>Explorer</small></button>
+      <button class="nav-item" data-page="settings"><span><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wr-ellipsis"></use></svg></span><small>Mehr</small></button>
     </nav>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

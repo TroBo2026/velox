@@ -228,6 +228,19 @@
     }
     return {items,duplicates:sorted.length-items.length};
   }
+  // The source identity includes startedAt. Only ties require hashing for archive totals.
+  async function summaryRides(rides){
+    const eligible=rides.filter(r=>Geo.rideYear(r)!==null && Array.isArray(r.points));
+    const starts=new Set(),ties=new Set();
+    for(const r of eligible){
+      if(starts.has(r.startedAt))ties.add(r.startedAt);
+      starts.add(r.startedAt);
+    }
+    if(!ties.size)return eligible;
+    const grouped=await representatives(eligible.filter(r=>ties.has(r.startedAt)));
+    const chosen=new Set(grouped.items.map(item=>item.ride));
+    return eligible.filter(r=>!ties.has(r.startedAt)||chosen.has(r));
+  }
   async function build(rides,cached){
     const {items,duplicates}=await representatives(rides);
     const reuse=cached?.version===VERSION && cached.rides.length<=items.length && cached.rides.every((r,i)=>r.key===items[i].key && r.id===items[i].ride.id);
@@ -289,5 +302,5 @@
     }
     return cells.size;
   }
-  return {VERSION,build,representatives,sections,coverage};
+  return {VERSION,build,representatives,summaryRides,sections,coverage};
 });

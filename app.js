@@ -1,4 +1,4 @@
-/* VELOX 0.18.0 — local-first cycling tracker */
+/* VELOX 0.19.0 — local-first cycling tracker */
 (() => {
   "use strict";
   if(!window.VELOXCore||!window.VELOXCharts){
@@ -9,7 +9,7 @@
   const DB_NAME = "velox-local";
   const DB_VERSION = window.VELOXStorage.version;
   const STORE = "rides";
-  const APP_VERSION = "0.18.0";
+  const APP_VERSION = "0.19.0";
   const Core = window.VELOXCore;
   const Charts = window.VELOXCharts;
   const $ = (id) => document.getElementById(id);
@@ -106,15 +106,22 @@
       if(dirty)window.VELOXStorage.changed(tx,action==="delete" || action==="clear");
       let req,result,settled=false;
       if(action==="all")req=store.getAll();
+      if(action==="get")req=store.get(value);
       if(action==="put")req=store.put(value);
-      if(action==="delete"){
-        const source=store.get(value);
-        source.onsuccess=()=>{if(source.result)window.VELOXStorage.eraseAnnual(tx,source.result.startedAt);};
-        req=store.delete(value);
+      if(action==="add")req=store.add(value);
+      if(action==="delete" || action==="clear"){
+        req=action==="clear"?store.getAll():store.get(value);
+        req.onsuccess=()=>{
+          const records=action==="clear"?req.result:[req.result];
+          if(records.some(r=>r && (r.status==="recording" || r.status==="paused"))){
+            fail(new Error("Beende zuerst die aktive Tour."));tx.abort();return;
+          }
+          if(action==="clear"){window.VELOXStorage.eraseAnnual(tx);store.clear();}
+          else if(req.result){window.VELOXStorage.eraseAnnual(tx,req.result.startedAt);store.delete(value);}
+        };
       }
-      if(action==="clear"){window.VELOXStorage.eraseAnnual(tx);req=store.clear();}
       const fail=error=>{if(!settled){settled=true;reject(error||new Error("IndexedDB-Transaktion fehlgeschlagen."));}};
-      req.onsuccess=()=>{result=req.result;};
+      if(!req.onsuccess)req.onsuccess=()=>{result=req.result;};
       req.onerror=()=>fail(req.error);
       tx.oncomplete=()=>{if(!settled){settled=true;if(dirty)window.VELOXExplorerView?.changed();resolve(result);}};
       tx.onerror=()=>fail(tx.error);
@@ -260,22 +267,31 @@
       '<p class="wrapped-refresh-note">Dein Rückblick wird beim Öffnen und nach jeder gespeicherten oder importierten Fahrradtour frisch aus dem lokalen Archiv berechnet.</p>';
   }
   /* ---------- Navigation, Karten ---------- */
-  function setPage(page){
+  let diagnosticParent="settings";
+  let archiveLimit=40;
+  function setPage(page,parent){
     if(currentPage==="wrapped"&&page!=="wrapped")window.VELOXYearView.leave();
     if(currentPage==="diagnostics"&&page!=="diagnostics")window.VELOXDiagView.leave();
     if(currentPage==="explorer" && page!=="explorer")window.VELOXExplorerView.leave();
-    if(currentPage==="stats" && page!=="stats" && wrappedMapSelection){
+    if(currentPage==="explorer" && page!=="explorer" && wrappedMapSelection){
       wrappedMapSelection=null;$("mapDateFilter").value="all";$("personalBase").open=false;
       $("wrappedMapOption")?.remove();
     }
     currentPage=page;
     document.querySelectorAll(".page").forEach(el=>el.classList.toggle("active",el.id==="page-"+page));
-    const navPage=page==="wrapped"?"home":page;
-    document.querySelectorAll(".nav-item").forEach(el=>el.classList.toggle("selected",el.dataset.page===navPage));
+    const navPage=({wrapped:"home",stats:parent||"home",detail:"rides",diagnostics:diagnosticParent})[page]||page;
+    document.querySelectorAll(".nav-item").forEach(el=>{
+      const selected=el.dataset.page===navPage;
+      el.classList.toggle("selected",selected);
+      if(selected)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");
+    });
+    const heading=$("page-"+page).querySelector("h1");
+    if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
     if(page==="home"||page==="rides"||page==="stats"||page==="wrapped")refresh();
     if(page==="explorer")window.VELOXExplorerView.open(id=>{localDetailId=id;openDetail(id);});
+    if(page==="settings" && $("diagnosticTools").open)refresh();
     if(page==="track"){ensureTrackMap();setTimeout(()=>{if(liveMap)liveMap.invalidateSize();},180);}
-    if(page==="stats" && $("personalBase")?.open)setTimeout(()=>renderPersonalMap(),180);
+    if(page==="explorer" && $("personalBase")?.open)setTimeout(()=>renderPersonalMap(),180);
     window.scrollTo({top:0,behavior:"instant"});
   }
   document.addEventListener("click",e=>{
@@ -461,7 +477,7 @@
           $("wrappedMapOption")?.remove();
           const option=new Option("Wrapped "+report.year,"wrapped");option.id="wrappedMapOption";
           $("mapDateFilter").add(option);$("mapDateFilter").value="wrapped";$("personalBase").open=false;
-          setPage("stats");$("personalBase").scrollIntoView({block:"center"});
+          setPage("explorer");$("personalBase").scrollIntoView({block:"center"});
         },
         records:async(ids,stillCurrent)=>{
           const accepted=new Set(ids),rides=await allRides();
@@ -470,29 +486,37 @@
       });
       return;
     }
-    const rides=await allRides();let distance=0,time=0,elev=0;
-    const entries=[];
-    let representatives=null;
-    if(currentPage==="stats"){
-      const selection=await window.VELOXExplorer.representatives(rides);
-      representatives=new Set(selection.items.map(item=>item.ride.id));
-    }
+    if(!["settings","home","stats","rides"].includes(currentPage))return;
+    if(currentPage==="settings" && !$("diagnosticTools").open)return;
+    const rides=await allRides();
     if(revision!==refreshRevision)return;
-    for(const ride of rides){
-      const c=calcRide(ride);
-      distance+=c.distanceM;time+=c.movingSeconds;elev+=c.elevationGain;
-      if((!representatives || representatives.has(ride.id)) && ride.status!=="paused" && ride.status!=="recording")entries.push({ride,calc:c.engine});
+    if(currentPage==="settings"){
+      if($("diagnosticTools").open)renderDiagnosticTools(rides);
+      return;
     }
-    $("totalDistance").innerHTML=fmt(distance/1000)+" <small>km</small>";
-    $("totalTime").innerHTML=fmt(time/3600,1)+" <small>h</small>";
-    $("totalElevation").innerHTML=Math.round(elev)+" <small>m</small>";
-    $("totalRides").textContent=rides.length;
+    const showArchive=()=>{
+      renderRideList($("allRides"),rides.slice(0,archiveLimit));
+      $("moreRides").hidden=archiveLimit>=rides.length;
+    };
+    if(currentPage==="rides"){
+      showArchive();
+      $("moreRides").onclick=()=>{archiveLimit+=40;showArchive();};
+      return;
+    }
+    if(currentPage!=="home" && currentPage!=="stats")return;
+    const canonical=await window.VELOXExplorer.summaryRides(rides);
+    if(revision!==refreshRevision || (currentPage!=="home" && currentPage!=="stats"))return;
+    const entries=canonical.map(ride=>({ride,calc:calcRide(ride).engine}));
     const summary=window.VELOXAnalytics.aggregate(entries);
+    $("totalDistance").innerHTML=summary.positioned?fmt(summary.distanceM/1000)+" <small>km</small>":"–";
+    $("totalTime").innerHTML=summary.positioned?fmt(summary.movingSeconds/3600)+" <small>h</small>":"–";
+    $("totalElevation").innerHTML=summary.covered?Math.round(summary.gainM)+" <small>m</small>":"–";
+    $("totalRides").textContent=summary.count;
     $("statsDistance").innerHTML=summary.positioned?fmt(summary.distanceM/1000)+" <small>km</small>":"–";
     $("statsTime").innerHTML=summary.positioned?fmt(summary.movingSeconds/3600)+" <small>h</small>":"–";
     $("statsElevation").innerHTML=summary.covered?Math.round(summary.gainM)+" <small>m</small>":"–";
     $("statsAverageDistance").innerHTML=summary.positioned?fmt(summary.averageDistanceM/1000)+" <small>km</small>":"–";
-    renderRideList($("recentRides"),rides.slice(0,3));renderRideList($("allRides"),rides);
+    renderRideList($("recentRides"),rides.slice(0,3));
     renderRideComparison(entries.slice(0,3).map(e=>e.ride));
     updateBackupHint(rides.length);
     if(currentPage==="stats")window.VELOXProAnalysis?.dashboard(entries,openDetail,refresh,renderRideComparison);
@@ -589,7 +613,7 @@
   }
   async function renderPersonalMap(){
     personalRidesCache=await allRides();
-    if(currentPage!=="stats" || !$("personalBase").open)return;
+    if(currentPage!=="explorer" || !$("personalBase").open)return;
     const points=personalRidesCache.flatMap(ride=>validRouteSegments(Array.isArray(ride.points)?ride.points:[],Core.ridePauses(ride)).flat());
     const box=$("personalMap");
     if(!points.length){
@@ -600,7 +624,7 @@
     }
     if(!window.L){
       box.innerHTML='<div class="empty-state">Kartenbibliothek nicht geladen. Bitte Internetverbindung prüfen.</div>';
-      if(navigator.onLine)ensureLeaflet().then(ok=>{if(ok&&currentPage==="stats")renderPersonalMap();});
+      if(navigator.onLine)ensureLeaflet().then(ok=>{if(ok&&currentPage==="explorer")renderPersonalMap();});
       return;
     }
     if(!personalMap){box.innerHTML="";personalMap=initMap("personalMap",[points[0].lat,points[0].lon],{preferCanvas:true});}
@@ -681,15 +705,43 @@
       showToast("GPS konnte nicht gestartet werden. Bitte Standortfreigabe prüfen.");
     }
   }
+  // The browser releases the lock when its document closes, including after a crash.
+  let releaseRecording=null;
+  let openingRecording=false;
+  function claimRecording(){
+    if(!navigator.locks)return Promise.resolve(()=>{});
+    return new Promise((resolve,reject)=>{
+      navigator.locks.request("velox-recording",{ifAvailable:true},lock=>{
+        if(!lock){resolve(null);return;}
+        return new Promise(release=>resolve(release));
+      }).catch(reject);
+    });
+  }
+  async function openRecording(create){
+    if(activeRide){if(create)setPage("track");return;}
+    if(openingRecording)return;
+    openingRecording=true;
+    let release;
+    try{
+      release=await claimRecording();
+      if(!release){if(create)showToast("Die Aufzeichnung ist in einem anderen VELOX-Fenster geöffnet.");return;}
+      const restored=await recoverUnfinishedRide();
+      if(create && !restored)await startRide();
+      if(activeRide)releaseRecording=release;
+    }finally{
+      if(releaseRecording!==release)release?.();
+      openingRecording=false;
+    }
+  }
   async function startRide(){
     if(!navigator.geolocation){showToast("GPS wird von diesem Browser nicht unterstützt.");return;}
     if(!window.isSecureContext){showToast("GPS benötigt eine sichere HTTPS-Verbindung.");return;}
     if(activeRide){setPage("track");return;}
     const activityType="cycling";
-    activeRide={id:"ride-"+Date.now(),activityType,name:"Fahrradtour",startedAt:Date.now(),endedAt:null,pausedMs:0,pauseIntervals:[],points:[],rawCapture:{format:1,legacyPointCount:0,observations:[]},analysisVersion:Core.CURRENT,status:"recording"};
+    activeRide={id:"ride-"+(globalThis.crypto.randomUUID?.()||Date.now()),activityType,name:"Fahrradtour",startedAt:Date.now(),endedAt:null,pausedMs:0,pauseIntervals:[],points:[],rawCapture:{format:1,legacyPointCount:0,observations:[]},analysisVersion:Core.CURRENT,status:"recording"};
     liveMetricsCache=null;liveMetricsRideId=null;liveDirty=false;pointsSincePersist=0;lastPersistAt=Date.now();dopplerSeen=false;
     syncTrackStartButton();
-    try{await dbRequest("readwrite","put",activeRide);}catch(e){activeRide=null;syncTrackStartButton();showToast("Lokale Speicherung nicht verfügbar.");return;}
+    try{await dbRequest("readwrite","add",activeRide);}catch(e){activeRide=null;syncTrackStartButton();showToast("Lokale Speicherung nicht verfügbar.");return;}
     $("pauseRide").disabled=false;$("stopRide").disabled=false;$("pauseRide").textContent="Pause";
     $("stopRide").textContent="Fahrt beenden";
     $("trackingStatus").textContent="GPS wird gesucht …";$("trackingDot").style.background="#d9b879";
@@ -750,12 +802,18 @@
     showToast(messages[err.code]||"GPS-Fehler");
   }
   function currentSpeed(points){
-    if(!points.length)return 0;
-    const b=points[points.length-1];
-    if(dopplerSeen&&Number.isFinite(b.speed)&&Date.now()-b.t<10000)return b.speed*3.6;   // Doppler-Geschwindigkeit des iPhones ist genauer als Positionsdifferenzen
-    if(points.length<2)return 0;
-    const cls=Core.classify(points[points.length-2],b,dopplerSeen,Core.versionOf(activeRide));
-    return cls.kind==="moving"?cls.speedKmh:0;
+    const last=points.at(-1),previous=points.at(-2);
+    if(!last || activeRide.status!=="recording")return null;
+    const age=Date.now()-last.t;
+    if(age<0 || age>Core.FILTERS.maxGapSeconds*1000 || last.t<(activeRide.pauseIntervals?.at(-1)?.endedAt||0))return null;
+    if(previous && !Core.overlapsPause(previous.t,last.t,Core.ridePauses(activeRide))){
+      const interval=Core.classify(previous,last,dopplerSeen,Core.versionOf(activeRide));
+      if(interval.kind==="gap")return null;
+      if(age>=10000 || !dopplerSeen || !Number.isFinite(last.speed))return interval.kind==="moving"?interval.speedKmh:0;
+    }
+    const measured=last.speed;
+    return age<10000 && (last.accuracy==null || (last.accuracy>=0 && last.accuracy<=Core.FILTERS.maxHorizontalAccuracyM)) && Number.isFinite(measured) &&
+      measured>=0 && measured*3.6<=Core.FILTERS.maxSpeedKmh?measured*3.6:null;
   }
   function updateLive(force=false){
     if(!activeRide)return;
@@ -768,12 +826,12 @@
     const speed=currentSpeed(activeRide.points);
     $("liveSpeedLabel").textContent="Geschwindigkeit";
     $("liveAverageLabel").textContent="Ø Geschwindigkeit";
-    $("liveDurationLabel").textContent="Fahrzeit";
+    $("liveDurationLabel").textContent="Zeit ohne Pause";
     $("liveMovingRatioLabel").textContent="Fahranteil";
-    $("liveSpeed").innerHTML=fmt(speed)+" <small>km/h</small>";
+    $("liveSpeed").innerHTML=(speed===null?"–":fmt(speed))+" <small>km/h</small>";
     $("liveDuration").textContent=fmtTime(elapsed);
-    $("liveElevation").innerHTML=Math.round(c.elevationGain)+' <small>m</small>';
-    $("liveAverage").innerHTML=fmt(c.averageSpeed)+' <small>km/h</small>';
+    $("liveElevation").innerHTML=(c.elevationProfile.coveredM>0?Math.round(c.elevationGain):"–")+' <small>m</small>';
+    $("liveAverage").innerHTML=(c.movingSeconds?fmt(c.averageSpeed):"–")+' <small>km/h</small>';
     const last=activeRide.points[activeRide.points.length-1],elevation=c.elevationProfile;
     $("liveAltitude").innerHTML=last&&Number.isFinite(last.alt)?Math.round(last.alt)+' <small>m</small>':'– <small>m</small>';
     const liveGrade=currentGrade(c);
@@ -792,6 +850,7 @@
     timerId=setTimeout(tick,Math.max(25,1000-(Date.now()%1000)));
   }
   function syncTrackStartButton(){
+    $("homeTrackLabel").textContent=activeRide?"Zur Fahrt":"Tour starten";
     const button=$("trackStartRide");
     if(button){
       button.hidden=!!activeRide;
@@ -888,12 +947,13 @@
   }
   async function stopRide(){
     if(!activeRide)return;
+    $("stopRide").disabled=true;
     const confirmStop=await openSheet({
       title:"Fahrradtour beenden?",
       body:'<p>Die Aufzeichnung wird beendet und lokal gespeichert.</p>',
       actions:[{id:"stop",label:"Beenden und speichern",primary:true},{id:"cancel",label:"Weiter fahren",skip:true}]
     });
-    if(confirmStop.action!=="stop"||!activeRide)return;
+    if(confirmStop.action!=="stop"||!activeRide){$("stopRide").disabled=!activeRide;return;}
     if(activeRide.status==="paused"){
       const resumedAt=Date.now(),lastPause=Array.isArray(activeRide.pauseIntervals)?activeRide.pauseIntervals[activeRide.pauseIntervals.length-1]:null;
       if(lastPause&&lastPause.endedAt===null)lastPause.endedAt=resumedAt;
@@ -909,25 +969,65 @@
     $("trackingStatus").textContent="Aktivität wird lokal gesichert …";
     try{
       await persistActiveRide();
-      $("trackingStatus").textContent="Wetter wird ergänzt …";
-      activeRide.weather=await collectRideWeather(activeRide);
-      await persistActiveRide();
     }catch(error){
       console.error(error);
-      activeRide.status="completed";
-      try{await persistActiveRide();}catch(saveError){showToast("Speichern fehlgeschlagen. Bitte VELOX geöffnet lassen und erneut versuchen.");console.error(saveError);$("stopRide").disabled=false;return;}
+      showToast("Speichern fehlgeschlagen. Bitte VELOX geöffnet lassen und erneut versuchen.");
+      $("stopRide").disabled=false;
+      return;
+    }
+    $("trackingStatus").textContent="Fahrt gespeichert · Wetter ergänzen";
+    let weatherSaved=true;
+    try{
+      const weather=await collectRideWeather(activeRide);
+      await editArchivedRide(activeRide,{weather});
+    }catch(error){
+      console.warn("Wetter konnte nicht ergänzt werden:",error);
+      weatherSaved=false;
     }
     const savedId=activeRide.id;
-    activeRide=null;calcCache.clear();
+    activeRide=null;releaseRecording?.();releaseRecording=null;calcCache.clear();
     liveMetricsCache=null;liveMetricsRideId=null;syncTrackStartButton();
     $("trackingStatus").textContent="Aktivität gespeichert";$("trackingDot").style.background="var(--teal)";
-    showToast(c.distanceM>0?"Aktivität lokal gespeichert.":"Aktivität ohne ausreichende GPS-Daten gespeichert.");
+    showToast(!weatherSaved?"Wetterangabe konnte nicht ergänzt werden.":c.distanceM>0?"Aktivität lokal gespeichert.":"Aktivität ohne ausreichende GPS-Daten gespeichert.");
     await refresh();await openDetail(savedId);
   }
 
   /* ---------- Tourdetail & Grafiken ---------- */
+  function showDiagnostics(ride,parent,target,back){
+    diagnosticParent=parent;
+    setPage("diagnostics");
+    window.VELOXDiagView.open(ride,downloadFile,back);
+    if(target){$(target).focus();$(target).scrollIntoView({block:"center"});}
+  }
+  $("tourCompare").onclick=()=>{
+    setPage("stats","rides");
+    $("tourComparison").open=true;
+    $("tourComparison").querySelector("summary").focus();
+  };
+  $("diagnosticTools").addEventListener("toggle",()=>{
+    if($("diagnosticTools").open)refresh();
+  });
+  function renderDiagnosticTools(archive){
+    const rides=archive.filter(r=>window.VELOXWrapped.rideYear(r)!==null);
+    const ids=rides.map(r=>r.id);
+    const select=$("toolRide");
+    const previous=select.value;
+    select.replaceChildren();
+    for(const ride of rides)select.add(new Option((ride.name||"Fahrradtour")+" · "+new Date(ride.startedAt).toLocaleDateString("de-DE"),ride.id));
+    if(!rides.length)select.add(new Option("Keine abgeschlossene Tour",""));
+    else if(ids.some(id=>String(id)===previous))select.value=previous;
+    for(const [id,target] of [["toolDiagnostics",null],["toolLab","diag-version"]]){
+      $(id).disabled=!rides.length;
+      $(id).onclick=async()=>{
+        const selected=ids[select.selectedIndex];
+        const ride=selected!=null && await dbRequest("readonly","get",selected);
+        if(!ride){showToast("Diese Tour ist nicht mehr im Archiv.");return;}
+        showDiagnostics(ride,"settings",target,()=>{setPage("settings");$(id).focus();});
+      };
+    }
+  }
   async function openDetail(id){
-    const r=(await allRides()).find(x=>x.id===id);if(!r)return;
+    const r=await dbRequest("readonly","get",id);if(!r||r.activityType==="running")return;
     if(localDetailId!==r.id)localDetailId=null;
     lastDetailRide=r;
     const archived=r.status!=="recording"&&r.status!=="paused"&&r.id!==activeRide?.id;
@@ -971,6 +1071,7 @@
     const autoWeather=weather&&weather.source&&String(weather.source).startsWith("open-meteo");
     $("rideDetail").innerHTML=
       '<div class="detail-header"><span class="eyebrow">'+"FAHRRADTOUR"+'</span><h1>'+escapeHtml(r.name||"Fahrradtour")+'</h1><p class="muted">'+date+'</p></div>'+
+      (archived?'<button class="secondary-button" id="tourReplay">Replay ansehen</button>':'')+
       '<section class="ride-summary" aria-label="Fahrtübersicht">'+
       metric("Strecke",hasGps?fmt(c.distanceM/1000,2)+" km":"–")+
       metric("Fahrtdauer",duration)+metric("Ø in Bewegung",c.movingSeconds?fmt(c.averageSpeed)+" km/h":"–")+'</section>'+
@@ -984,7 +1085,7 @@
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">GELÄNDE</span><h3>Steigungsprofil</h3><div class="chart-box" id="gradeChart"></div><div class="metric-grid detail-metrics">'+elevationCards+'</div>'+renderRideBreakdowns(c)+'</div></section>'+
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">ROUTE</span><h3>Entfernung und Streckenform</h3><div class="metric-grid detail-metrics">'+routeCards+'</div><p>Geradlinigkeit wird nur angezeigt, wenn die Route ohne GPS-Lücken aufgezeichnet wurde. Bei einer Rundtour liegt sie naturgemäß nahe 0 %.</p></div></section>'+
       '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">ZEIT & AUFZEICHNUNG</span><h3>Bewegungs- und Standzeiten</h3><div class="ride-time-strip"><div><span>START</span><strong>'+startTime+' Uhr</strong></div><div><span>ENDE</span><strong>'+endTime+' Uhr</strong></div></div>'+(hasDuration?renderTimeDistribution(c):"")+'<div class="metric-grid detail-metrics">'+timeCards+'</div><p>Bewegungszeit wird aus akzeptierten GPS-Intervallen berechnet. Ein Stopp zählt ab 10 Sekunden Stillstand (unter 1,5 km/h oder laut GPS-Geschwindigkeit stehend); GPS-Lücken werden nicht als Stopp gewertet, sind aber in der Stand- und Lückenzeit enthalten. Die Erkennung ist eine GPS-Näherung.</p></div></section>'+
-      '<section class="detail-section"><div class="panel detail-panel"><span class="eyebrow">DATENQUELLEN & SENSORSTATUS</span><h3>Was wurde tatsächlich gemessen?</h3><div class="detail-source-list"><div><span>GPS-Positionen</span><strong>'+r.points.length+' gespeicherte Streckenpunkte</strong></div><div><span>GPS-Höhe</span><strong>'+c.elevationProfile.validCount+' verwertbare Höhenpunkte</strong></div><div><span>Barometer</span><strong>'+(c.elevationProfile.barometerCount?c.elevationProfile.barometerCount+" Höhenpunkte mit Barometerdaten":"Keine Barometerdaten")+'</strong></div><div><span>Kompass / Magnetometer</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Gyroskop / Beschleunigung</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Herzfrequenz / Leistung / Kadenz</span><strong>Keine Datenquelle vorhanden</strong></div></div><p>Das iPhone XR besitzt zusätzliche Sensorhardware. Safari/PWA kann sie jedoch nicht wie eine native iOS-App vollständig über Core Motion auslesen. VELOX zeigt daher nur Daten, die wirklich in dieser Tour gespeichert wurden.</p></div></section>'+
+      '<details class="panel more-info"><summary>Datenquellen und Sensorstatus</summary><div class="more-info-body"><div class="detail-source-list"><div><span>GPS-Positionen</span><strong>'+r.points.length+' gespeicherte Streckenpunkte</strong></div><div><span>GPS-Höhe</span><strong>'+c.elevationProfile.validCount+' verwertbare Höhenpunkte</strong></div><div><span>Barometer</span><strong>'+(c.elevationProfile.barometerCount?c.elevationProfile.barometerCount+" Höhenpunkte mit Barometerdaten":"Keine Barometerdaten")+'</strong></div><div><span>Kompass / Magnetometer</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Gyroskop / Beschleunigung</span><strong>Nicht in dieser PWA-Aufzeichnung gespeichert</strong></div><div><span>Herzfrequenz / Leistung / Kadenz</span><strong>Keine Datenquelle vorhanden</strong></div></div><p>Das iPhone XR besitzt zusätzliche Sensorhardware. Safari/PWA kann sie jedoch nicht wie eine native iOS-App vollständig über Core Motion auslesen. VELOX zeigt daher nur Daten, die wirklich in dieser Tour gespeichert wurden.</p></div></details>'+
       (archived?'<section class="panel detail-section"><h3>Lokale Auswertung</h3><p>Aktive Berechnung: '+Core.versionOf(r)+'. '+sourceNote(r)+'</p>'+
       '<button class="secondary-button" id="openDiagnostics">Diagnosezentrum öffnen</button> <button class="secondary-button" id="previewAnalysis">Neuberechnung vergleichen</button> '+
       (r.analysisChange?'<button class="secondary-button" id="undoAnalysis">Letzte Übernahme rückgängig machen</button>':'')+
@@ -1006,10 +1107,10 @@
     if(localDetailId!==r.id&&navigator.onLine&&!window.L)ensureLeaflet().then(restoreOnlineMaps);
     renderSplitChart(c,1000);
     $("rideSplitLength").addEventListener("change",event=>renderSplitChart(c,Number(event.target.value)));
-    if(archived)$("openDiagnostics").onclick=()=>{
-      setPage("diagnostics");
-      window.VELOXDiagView.open(r,downloadFile,()=>openDetail(r.id));
-    };
+    if(archived){
+      $("openDiagnostics").onclick=()=>showDiagnostics(r,"settings",null,()=>openDetail(r.id));
+      $("tourReplay").onclick=()=>showDiagnostics(r,"rides","diag-play",()=>openDetail(r.id));
+    }
     if(archived)$("previewAnalysis").onclick=()=>previewAnalysis(r);
     if(archived&&r.analysisChange)$("undoAnalysis").onclick=()=>saveAnalysis(r,{analysisVersion:r.analysisChange.before.version,analysisChange:null});
     $("exportGpx").onclick=()=>exportGPX(r);
@@ -1022,7 +1123,8 @@
     $("deleteRide").onclick=async()=>{
       const result=await openSheet({title:"Aktivität löschen?",body:'<p>Diese Aktivität wird dauerhaft von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.</p>',actions:[{id:"delete",label:"Endgültig löschen",primary:true},{id:"cancel",label:"Abbrechen",skip:true}]});
       if(result.action!=="delete")return;
-      await dbRequest("readwrite","delete",r.id);calcCache.clear();showToast("Aktivität gelöscht.");setPage("rides");
+      try{await dbRequest("readwrite","delete",r.id);calcCache.clear();showToast("Aktivität gelöscht.");setPage("rides");}
+      catch(error){showToast(error.message||"Löschen fehlgeschlagen.");}
     };
   }
   function sourceNote(ride){
@@ -1071,7 +1173,7 @@
       return;
     }
     const climb=c.longestClimb;
-    box.innerHTML='<div class="elevation-summary"><span class="elevation-stat">↗ Aufstieg <strong>+'+Math.round(p.gain)+' m</strong></span><span class="elevation-stat">↘ Abstieg <strong>−'+Math.round(p.loss)+' m</strong></span><span class="elevation-stat">Höhenbereich <strong>'+Math.round(p.minimum)+'–'+Math.round(p.maximum)+' m</strong></span></div>'+
+    box.innerHTML='<div class="elevation-summary"><span class="elevation-stat">Aufstieg <strong>+'+Math.round(p.gain)+' m</strong></span><span class="elevation-stat">Abstieg <strong>−'+Math.round(p.loss)+' m</strong></span><span class="elevation-stat">Höhenbereich <strong>'+Math.round(p.minimum)+'–'+Math.round(p.maximum)+' m</strong></span></div>'+
       '<div class="vx-plot" id="elevationPlot"></div>'+
       '<div class="grade-profile-legend"><span><i class="grade-up"></i>Anstieg</span><span><i class="grade-flat"></i>Flach</span><span><i class="grade-down"></i>Gefälle</span><span class="legend-context">Farbe = Steigung</span></div>'+
       '<p class="elevation-footnote">Höhenprofil aus '+p.validCount+' von '+p.totalCount+' GPS-Punkten, über Strecke geglättet und alle '+p.stepM+' m abgetastet. Aufstieg und Abstieg zählen erst ab '+fmt(p.climbThresholdM,1)+' m echter Höhenänderung, damit GPS-Rauschen nicht als Höhenmeter zählt. Tippe oder ziehe über die Grafik, um Werte zu sehen; die Position erscheint auf der Karte.</p>';
@@ -1163,7 +1265,7 @@
     const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   async function exportBackup(){
-    const rides=await allRides();
+    const rides=await dbRequest("readonly","all");
     downloadFile("velox-backup-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify({app:"VELOX",version:1,exportedAt:new Date().toISOString(),rides},null,2),"application/json");
     try{localStorage.setItem("velox-last-backup",String(Date.now()));}catch{}
     updateBackupHint(rides.length);
@@ -1222,9 +1324,9 @@
     if(followLive&&liveMap&&last)liveMap.setView([last.lat,last.lon],Math.max(liveMap.getZoom(),15));
   });
   $("startRide")?.addEventListener("click",()=>setPage("track"));
-  $("trackStartRide")?.addEventListener("click",startRide);
+  $("trackStartRide")?.addEventListener("click",()=>openRecording(true).catch(()=>showToast("Aufzeichnung konnte nicht geöffnet werden.")));
   document.addEventListener("visibilitychange",()=>{
-    if(!activeRide)return;
+    if(!activeRide||activeRide.status==="completed")return;
     if(document.visibilityState==="hidden"){
       // Letzten Stand sichern, bevor iOS den Tab möglicherweise anhält.
       persistActiveRide().catch(error=>console.error("Checkpoint fehlgeschlagen:",error));
@@ -1244,7 +1346,7 @@
     }
   });
   window.addEventListener("pagehide",()=>{
-    if(activeRide)persistActiveRide().catch(error=>console.error("Letzter Checkpoint fehlgeschlagen:",error));
+    if(activeRide && activeRide.status!=="completed")persistActiveRide().catch(error=>console.error("Letzter Checkpoint fehlgeschlagen:",error));
   });
   $("pauseRide").addEventListener("click",pauseRide);
   $("stopRide").addEventListener("click",stopRide);
@@ -1261,7 +1363,7 @@
       calcCache.clear();
       await refresh();
       showToast("Alle lokalen Tourdaten gelöscht.");
-    }catch(error){console.error(error);showToast("Tourarchiv konnte nicht vollständig aktualisiert werden.");}
+    }catch(error){console.error(error);showToast(error.message||"Tourarchiv konnte nicht aktualisiert werden.");}
   });
   $("installHint").addEventListener("click",()=>showToast('Safari: Teilen → „Zum Home-Bildschirm“ hinzufügen.'));
   async function recoverUnfinishedRide(){
@@ -1288,6 +1390,7 @@
     $("trackingStatus").textContent="Unterbrochene Aktivität wiederhergestellt · pausiert";$("trackingDot").style.background="#d9b879";
     setPage("track");drawLive(activeRide.points,true);updateLive(true);
     showToast("Eine nicht abgeschlossene Aktivität wurde wiederhergestellt.");
+    return true;
   }
   function setStorageStatus(ok){
     const el=$("storageStatus");if(!el)return;
@@ -1303,7 +1406,7 @@
     }catch{setStorageStatus(null);}
   }
   async function init(){
-    try{db=await openDB();await recoverUnfinishedRide();await refresh();}
+    try{db=await openDB();await openRecording(false);await refresh();}
     catch(e){showToast("Lokale Datenbank konnte nicht geöffnet werden.");console.error(e);}
     requestPersistentStorage();
     if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("./sw.js").catch(()=>{});
