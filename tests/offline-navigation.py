@@ -6,6 +6,7 @@ from os import environ
 from pathlib import Path
 from shutil import which
 from threading import Thread
+from time import monotonic, sleep
 
 from playwright.sync_api import sync_playwright
 
@@ -30,6 +31,17 @@ def archive(page):
       const rides = await get(db.transaction('rides').objectStore('rides').getAll());
       db.close(); return rides;
     }""")
+
+
+def saved_recording(page, count):
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        for record in archive(page):
+            if record["status"] == "recording" and len(record["points"]) == count:
+                assert len(record["rawCapture"]["observations"]) == count
+                return record
+        sleep(0.1)
+    raise AssertionError(f"Local checkpoint with {count} points was not committed")
 
 
 def fits(page):
@@ -62,6 +74,28 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Local, directory=root)) as ht
     p.wait_for_function("typeof window.fix==='function'")
     p.evaluate("sample(0)")
     p.wait_for_function("document.querySelector('#trackingStatus').textContent==='Aufzeichnung läuft'")
+    # Reconnect with the map CDN blocked, then lose the network between two fixes.
+    attempted_maps=[]
+    def no_map(route):
+        attempted_maps.append(route.request.url)
+        route.abort()
+    ctx.route("https://unpkg.com/**",no_map)
+    ctx.set_offline(False)
+    p.wait_for_function("navigator.onLine")
+    p.wait_for_function("!!document.querySelector('script[src*=leaflet]')")
+    p.evaluate("sample(1)")
+    ctx.set_offline(True)
+    p.wait_for_function("!navigator.onLine")
+    saved_recording(p,2)
+    assert attempted_maps
+    # Export during a partially filled checkpoint batch.
+    visit(p,"Mehr")
+    p.evaluate("sample(2)")
+    with p.expect_download() as downloaded:
+        p.locator("#exportBackup").click()
+    partial_backup=json.loads(Path(downloaded.value.path()).read_bytes())["rides"][0]
+    assert len(partial_backup["rawCapture"]["observations"])==3
+    visit(p,"Tracken")
     other = ctx.new_page()
     other.goto(origin)
     visit(other,"Tracken")
@@ -78,14 +112,15 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Local, directory=root)) as ht
     p.wait_for_function("document.querySelector('#trackingStatus').textContent.includes('wiederhergestellt')")
     p.locator("#pauseRide").click()
     p.wait_for_function("typeof window.fix==='function'")
-    p.evaluate("sample(1)")
+    p.evaluate("sample(3)")
     p.locator("#stopRide").click()
     p.get_by_role("button",name="Beenden und speichern").click()
     p.get_by_role("button",name="Überspringen").click()
     p.locator("#tourReplay").wait_for()
     saved = archive(p)
     assert len(saved)==1 and saved[0]["status"]=="completed"
-    assert len(saved[0]["rawCapture"]["observations"])==2 and len(saved[0]["points"])==2
+    assert len(saved[0]["rawCapture"]["observations"])==4 and len(saved[0]["points"])==4
+    assert saved[0]["rawCapture"]["observations"][:3]==partial_backup["rawCapture"]["observations"]
     assert all(interval["endedAt"] is not None for interval in saved[0]["pauseIntervals"])
     p.locator("#tourReplay").click()
     assert nav.locator('[aria-current="page"]').inner_text()=="Touren"
@@ -124,6 +159,20 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Local, directory=root)) as ht
     nav.get_by_role("button",name="Touren").focus()
     p.keyboard.press("Enter")
     assert p.locator("#page-rides h1").evaluate("e=>e===document.activeElement")
+    # Last fix after a checkpoint must be saved even if the GPS stops sending fixes.
+    visit(p,"Tracken")
+    p.locator("#trackStartRide").click()
+    p.wait_for_function("typeof window.fix==='function'")
+    p.evaluate("sample(0)")
+    p.wait_for_function("document.querySelector('#trackingStatus').textContent==='Aufzeichnung läuft'")
+    p.evaluate("sample(1)")
+    checkpoint=saved_recording(p,2)
+    p.close()
+    p=ctx.new_page()
+    p.goto(origin)
+    p.wait_for_function("document.querySelector('#trackingStatus').textContent.includes('wiederhergestellt')")
+    restored=next(r for r in archive(p) if r["id"]==checkpoint["id"])
+    assert restored["status"]=="paused" and restored["rawCapture"]==checkpoint["rawCapture"]
     assert not errors, errors
     print("Offline recording, two tabs, recovery, diagnostics, replay, backup round trip, deduplication,"
           " missing data, keyboard, 5 viewport sizes and both themes passed.")

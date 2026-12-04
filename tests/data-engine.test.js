@@ -94,3 +94,36 @@ test("10000-fix deterministic replay benchmark",()=>{
   }
   console.log("10000 GPS fixes, five analyses (ms):",times.map(Math.round).join(", "),"; JSON bytes:",Buffer.byteLength(JSON.stringify(r)));
 });
+
+test("pre-ride synthetic weak fixes: unconfirmed speed, stationary return and genuine motion",()=>{
+  const step=43.86/3.6;
+  const trace=(xs,speeds,accuracy=35)=>ride(xs.map((x,i)=>gps(i,x,0,{accuracy:i===0?accuracy-1:accuracy,speed:speeds[i]})));
+  const single=trace([0,step],[0,0]), before=JSON.stringify(single);
+  const old=Core.analyze(single,{version:"web-2.0"}), fresh=Core.analyze(single);
+  assert.ok(Math.abs(old.maxSpeed-43.86)<1e-8);
+  assert.equal(fresh.intervals.length,0);
+  assert.equal(fresh.decisions[1].reason,"speed-unconfirmed");
+  assert.equal(fresh.stoppedGpsSeconds,0);
+  assert.equal(JSON.stringify(single),before);
+  const drift=Core.analyze(trace([0,step,0],[0,0,0]));
+  assert.equal(drift.stoppedGpsSeconds,2);
+  assert.equal(drift.distanceM,0);
+  const direction=Core.analyze(trace([0,step,2*step,3*step],[0,0,0,0]));
+  assert.ok(Math.abs(direction.distanceM-3*step)<1e-7);
+  for(const speed of [step,32]){
+    const fast=Core.analyze(trace([0,speed,2*speed],[speed,speed,speed],5));
+    assert.ok(Math.abs(fast.maxSpeed-speed*3.6)<1e-7);
+  }
+  const lowReports=trace([0,5,5,5+step],[5,5,1,1]);
+  assert.equal(Core.analyze(lowReports).decisions[3].reason,"speed-unconfirmed");
+  // Three seconds at the same apparent speed exceed either individual radius.
+  const slowerSampling=ride([gps(0,0,0,{accuracy:34}),gps(3,3*step,0,{accuracy:35})]);
+  assert.equal(Core.analyze(slowerSampling).decisions[1].reason,"speed-unconfirmed");
+  const poorStart=Core.analyze(trace([0,step],[null,null]));
+  assert.equal(poorStart.decisions[1].reason,"speed-unconfirmed");
+  const acquired=Core.analyze(trace([0,step,2*step],[null,null,null]));
+  assert.ok(Math.abs(acquired.distanceM-2*step)<1e-7);
+  const interrupted=trace([0,step,2*step],[0,0,0]);
+  interrupted.pauseIntervals=[{startedAt:base+1000,endedAt:base+2000}];
+  assert.equal(Core.analyze(interrupted).intervals.length,0);
+});

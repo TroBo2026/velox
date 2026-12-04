@@ -120,7 +120,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=root)) as htt
     other.locator("#applyAnalysis").click()
     other.locator("#undoAnalysis").wait_for()
     page.wait_for_function('document.querySelector("#xp-status").textContent.includes("lokal gespeichert")')
-    assert snapshot(other)["rides"][-1]["analysisVersion"]=="web-2.0"
+    assert snapshot(other)["rides"][-1]["analysisVersion"]=="web-2.1"
     other.locator("#deleteRide").click()
     other.locator('dialog button[value="delete"]').click()
     page.wait_for_function('document.querySelector("#xp-status").textContent.startsWith("Ausgewertete Fahrten: 1")')

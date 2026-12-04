@@ -1,4 +1,4 @@
-/* VELOX 0.19.0 — local-first cycling tracker */
+/* VELOX 0.19.1 — local-first cycling tracker */
 (() => {
   "use strict";
   if(!window.VELOXCore||!window.VELOXCharts){
@@ -9,7 +9,7 @@
   const DB_NAME = "velox-local";
   const DB_VERSION = window.VELOXStorage.version;
   const STORE = "rides";
-  const APP_VERSION = "0.19.0";
+  const APP_VERSION = "0.19.1";
   const Core = window.VELOXCore;
   const Charts = window.VELOXCharts;
   const $ = (id) => document.getElementById(id);
@@ -162,8 +162,13 @@
   }
   function persistActiveRide(){
     if(!db||!activeRide)return Promise.resolve();
-    const snapshot=JSON.parse(JSON.stringify(activeRide));
-    saveQueue=saveQueue.catch(()=>{}).then(()=>dbRequest("readwrite","put",snapshot));
+    const ride=activeRide, pending=pointsSincePersist;
+    pointsSincePersist=0;lastPersistAt=Date.now();
+    const snapshot=JSON.parse(JSON.stringify(ride));
+    saveQueue=saveQueue.catch(()=>{}).then(()=>dbRequest("readwrite","put",snapshot)).catch(error=>{
+      if(activeRide===ride)pointsSincePersist=Math.max(pointsSincePersist,pending);
+      throw error;
+    });
     return saveQueue;
   }
   // Legacy-Laufdatensätze bleiben lokal erhalten, werden aber nicht mehr in VELOX angezeigt.
@@ -777,7 +782,6 @@
     liveDirty=true;pointsSincePersist++;
     // Häufige, gebündelte Checkpoints begrenzen den möglichen Datenverlust bei iOS-Safari-Unterbrechungen.
     if(raw.observations.length===1||pointsSincePersist>=3||Date.now()-lastPersistAt>=3000){
-      pointsSincePersist=0;lastPersistAt=Date.now();
       try{await persistActiveRide();}catch(error){
         console.error("GPS-Punkte konnten nicht dauerhaft gespeichert werden:",error);
         if(generation===watchGeneration)$("trackingStatus").textContent="Speicherfehler – Tourdaten prüfen";
@@ -807,10 +811,17 @@
     const age=Date.now()-last.t;
     if(age<0 || age>Core.FILTERS.maxGapSeconds*1000 || last.t<(activeRide.pauseIntervals?.at(-1)?.endedAt||0))return null;
     if(previous && !Core.overlapsPause(previous.t,last.t,Core.ridePauses(activeRide))){
-      const interval=Core.classify(previous,last,dopplerSeen,Core.versionOf(activeRide));
+      const version=Core.versionOf(activeRide);
+      const interval=Core.assessedInterval(points,points.length-1,Core.ridePauses(activeRide),dopplerSeen,version);
+      if(version===Core.CURRENT){
+        if(interval.kind==="gap")return null;
+        if(interval.kind==="stopped")return 0;
+        return age<10000 && Core.matchesSensor(last,interval.speedKmh)?last.speed*3.6:interval.speedKmh;
+      }
       if(interval.kind==="gap")return null;
       if(age>=10000 || !dopplerSeen || !Number.isFinite(last.speed))return interval.kind==="moving"?interval.speedKmh:0;
     }
+    if(Core.versionOf(activeRide)===Core.CURRENT)return null;
     const measured=last.speed;
     return age<10000 && (last.accuracy==null || (last.accuracy>=0 && last.accuracy<=Core.FILTERS.maxHorizontalAccuracyM)) && Number.isFinite(measured) &&
       measured>=0 && measured*3.6<=Core.FILTERS.maxSpeedKmh?measured*3.6:null;
@@ -840,10 +851,18 @@
     $("liveAltitudeQuality").textContent=elevation.quality==="high"?"Gut":elevation.quality==="medium"?"Mittel":elevation.quality==="unrated"?"Nicht bewertet":"Begrenzt";
     updateSensorStatus(last);
   }
+  function flushPendingFixes(){
+    if(activeRide?.status!=="recording" || !pointsSincePersist)return;
+    const ride=activeRide;
+    persistActiveRide().catch(()=>{
+      if(activeRide===ride)$("trackingStatus").textContent="Speicherfehler – Tourdaten prüfen";
+    });
+  }
   function scheduleLiveClock(){
     if(timerId!==null)clearTimeout(timerId);
     const tick=()=>{
       if(!activeRide){timerId=null;return;}
+      if(Date.now()-lastPersistAt>=3000)flushPendingFixes();
       updateLive(false);
       timerId=setTimeout(tick,Math.max(25,1000-(Date.now()%1000)));
     };
@@ -1265,6 +1284,11 @@
     const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   async function exportBackup(){
+    if(activeRide && activeRide.status!=="completed"){
+      try{await persistActiveRide();}catch{
+        showToast("Aktuelle Messpunkte konnten nicht gesichert werden. Bitte erneut exportieren.");return;
+      }
+    }
     const rides=await dbRequest("readonly","all");
     downloadFile("velox-backup-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify({app:"VELOX",version:1,exportedAt:new Date().toISOString(),rides},null,2),"application/json");
     try{localStorage.setItem("velox-last-backup",String(Date.now()));}catch{}
@@ -1418,6 +1442,7 @@
       else if(currentPage==="track")ensureTrackMap();
     });
     window.addEventListener("offline",()=>{
+      flushPendingFixes();
       if(currentPage==="detail"&&detailMap)drawDetailMap();
       if(activeRide&&$("trackingStatus"))$("trackingStatus").textContent="Offline · GPS-Aufzeichnung wird lokal gespeichert";
     });
