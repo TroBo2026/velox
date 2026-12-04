@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.1 – Offline-Aufzeichnung und unsichere GPS-Spitzen
+
+Neue Fahrten verwenden web-2.1. Die Auswertung prüft schwach lokalisierte Positionssprünge anhand von Gerätemeldungen und Nachbarintervallen. Ausstehende Beobachtungen werden auch bei ausbleibendem Folgefix, Verbindungsverlust und vor einer laufenden JSON-Sicherung gespeichert.
+
 ## 0.19.0 – Navigation und Aufzeichnungssicherheit
 
 Home, Touren, Tracken, Explorer und Mehr erschließen die vorhandenen Werkzeuge. Home und Analytics verwenden dieselben Archivkennzahlen. Die Darstellung gilt appweit. Web Locks schützen aktive Aufzeichnungen zwischen Fenstern. Die Offline-Shell wird als vollständiges Paket installiert.

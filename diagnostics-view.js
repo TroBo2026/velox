@@ -8,7 +8,7 @@
   const words={moving:"Bewegung",stopped:"Stillstand",anchor:"Segmentbeginn",rejected:"Verworfen",
     duplicate:"Doppelter Fix",coordinates:"Ungültige Koordinaten",timestamp:"Ungültige Sensorzeit",clock:"Uhrsprung",
     gap:"GPS-Zeitlücke",jump:"Positionssprung",accuracy:"Ungeeignete Genauigkeit",speed:"Unplausibles Tempo",
-    pause:"Manuelle Pause","stationary-drift":"Stationäres Rückkehrmuster","sensor-still":"Gerät meldet Stillstand",
+    pause:"Manuelle Pause","speed-unconfirmed":"Positionsgeschwindigkeit nicht bestätigt","stationary-drift":"Stationäres Rückkehrmuster","sensor-still":"Gerät meldet Stillstand",
     "short-step":"Schritt unter Mindestdistanz","slow-step":"Tempo unter Bewegungsgrenze","segment-start":"Segmentbeginn",
     invalid:"Ungültiges Punktpaar",unknown:"Ungeklärte Zeit",used:"Höhenwert verwendet",unavailable:"Höhenwert fehlt",
     stationary:"Stillstandsprobe","invalid-position":"Ungültige Position","altitude-spike":"Höhenspitze",
