@@ -7,17 +7,17 @@
 
 VELOX ist ein local-first Fahrrad-Tracker. Die Produktvision steht in [`docs/PRODUCT_VISION.md`](docs/PRODUCT_VISION.md). Dieses Repository enthält einen testbaren **Web-App-Prototyp (PWA) für iPhone und iPad** sowie ein vorbereitetes **natives SwiftUI-Projekt** (`ios/`).
 
-**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0180) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
+**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0190) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
 
 ---
 
-## Aktueller Stand – Version 0.18.0
+## Aktueller Stand – Version 0.19.0
 
 Der Diagnoseexport einer einzelnen Tour enthält die gespeicherte Quelle und den ausgewählten Rechenversuch. Das Beispiel ist vollständig synthetisch. [Rechenvertrag und lokales Lesen](docs/ANALYSIS_SPEC.md#diagnose-json-revision-2) · [JSON-Schema](docs/diagnostics-export.schema.json) · [Beispieldatei](tests/fixtures/diagnostics-synthetic.json) · [Geräte- und Messplan](docs/VALIDATION.md)
 
 ### Explorer
 
-Auf der Startseite und in der persönlichen Routenkarte öffnet **Mein Streckennetz** die lokale Offline-Auswertung. Eine zeitlich und räumlich überlappende Importkopie derselben Beobachtungen zählt einmal. Die Karte zeigt die Entwicklung der erkannten Wege, Befahrungen und mehrdeutigen Abschnitte. [Rechenvertrag und Grenzen](docs/ANALYSIS_SPEC.md#phase-5--persönliches-streckennetz)
+Der Hauptbereich **Explorer** öffnet das persönliche Streckennetz und die lokale Offline-Auswertung. Eine zeitlich und räumlich überlappende Importkopie derselben Beobachtungen zählt einmal. Die Karte zeigt die Entwicklung der erkannten Wege, Befahrungen und mehrdeutigen Abschnitte. [Rechenvertrag und Grenzen](docs/ANALYSIS_SPEC.md#phase-5--persönliches-streckennetz)
 
 ### Aufzeichnung
 - GPS-Aufzeichnung mit Pause, Fortsetzen und Tourabschluss; Start auf der Startseite oder direkt auf der Track-Seite. Eine laufende Tour kann nicht versehentlich ein zweites Mal gestartet werden.
@@ -29,13 +29,13 @@ Auf der Startseite und in der persönlichen Routenkarte öffnet **Mein Streckenn
 
 ### Auswertung
 
-Unter **Statistiken** lassen sich Zeiträume und Kalendergruppen wählen. Ein Balken zeigt die Einzelwerte des Zeitraums, der Tourenvergleich öffnet die gewünschte Aktivität. Im Tourdetail verbindet die Aktivitätsanalyse Messkurven, Zeit-/Distanzachse und Karte. Die erweiterten Kennzahlen erklären unter anderem gestütztes Tempo, Kilometerstreuung und VAM. [Rechenvertrag für Analytics](docs/ANALYSIS_SPEC.md#phase-4--analytics)
+Unter **Home → Analytics** lassen sich Zeiträume und Kalendergruppen wählen. Ein Balken zeigt die Einzelwerte des Zeitraums, der Tourenvergleich öffnet die gewünschte Aktivität. Im Tourdetail verbindet die Aktivitätsanalyse Messkurven, Zeit-/Distanzachse und Karte. Die erweiterten Kennzahlen erklären unter anderem gestütztes Tempo, Kilometerstreuung und VAM. [Rechenvertrag für Analytics](docs/ANALYSIS_SPEC.md#phase-4--analytics)
 - Tourenanalyse: Distanz, Fahrzeit, Standzeit, Durchschnitts- und Maximaltempo, Auf- und Abstieg, höchster/tiefster Punkt, durchschnittliche und steilste Steigung, steilste Abfahrt.
 - Nach dem Speichern öffnet sich die Tour mit Strecke, Fahrtdauer von Start bis Ende (einschließlich Pausen) und Ø-Tempo während der Bewegung. Ein Tipp ins Tempoprofil markiert den zugehörigen GPS-Punkt auf der Online- oder Offline-Karte.
 - Geglättetes Geschwindigkeitsprofil, Höhenprofil und Steigungsprofil in jeder Tour-Detailansicht; GPS-Lücken werden nicht überbrückt.
 - Erweiterte Tourendetails: Steigungsverteilung, Zeit in Geschwindigkeitszonen, längster Anstieg, Höhengewinn je Bewegungsstunde, Median-Tempo, maximale Entfernung vom Start, Strecken-Geradlinigkeit sowie GPS-erkannte Stopps (ab 10 s unter 1,5 km/h; manuelle Pausen und GPS-Lücken zählen nicht).
 - Automatischer Vergleich der letzten drei gespeicherten Touren in den Statistiken.
-- **Wrapped Live und Annual** sind über die Startseite und Mehr erreichbar. Live wertet beliebige Zeiträume aus. Annual bietet ab Dezember eine optionale Vorschau und ab Januar den lokal archivierten Jahresrückblick.
+- **Wrapped Live und Annual** sind über Home erreichbar. Live wertet beliebige Zeiträume aus. Annual bietet ab Dezember eine optionale Vorschau und ab Januar den lokal archivierten Jahresrückblick.
 - **VELOX Pro Analyse:** optionale Einzeltour- und Archiv-Auswertung mit 1/5/10-km-Splits, Tempozonen, Steigungsverteilung, GPS-Qualitätsbericht, Höhen-Ausreißerbericht und Archiv-Rekorden. Sie liest nur vorhandene IndexedDB-Daten.
 - **Persönliche VELOX MAP:** mehrere gespeicherte Touren mit individuellen Farben, Ein-/Ausblenden einzelner Touren, Zeitfiltern und lokaler Streckendichte-Ansicht.
 
@@ -69,7 +69,7 @@ JSON enthält die genaue Fahrt einschließlich verworfener Positionen. CSV dient
 Beim Beenden fragt VELOX zuerst nach Zustimmung, ob Wetterdaten von Open-Meteo mit Fahrtdatum und einer repräsentativen GPS-Position abgefragt werden dürfen. Das Archiv liegt einige Tage zurück; für Fahrten der letzten 10 Tage nutzt VELOX deshalb ersatzweise die Wetteranalyse desselben Anbieters. Wird abgelehnt, offline gefahren oder kommen keine Daten, können Wetterlage und ungefähre Temperatur manuell eingetragen werden. Das Wetter wird als optionales Feld am jeweiligen Tourobjekt gespeichert. Die Werte sind stündliche Näherungen, keine Messung am Fahrrad.
 
 ### PWA und Offline
-- Installierbare PWA mit versioniertem Offline-App-Shell-Cache (`sw.js`): Seitenaufrufe zuerst über das Netzwerk, bei fehlender Verbindung aus dem Cache; übrige Dateien zuerst aus dem Cache und im Hintergrund aktualisiert.
+- Die installierbare PWA lädt ihre Oberfläche aus einem vollständigen lokalen Versionspaket. Ein Update wird nach dem Schließen aller offenen VELOX-Fenster aktiv.
 - Leaflet wird nur bei einer tatsächlich benötigten Online-Kartenansicht nachgeladen. Ohne Netz bleibt die schematische lokale Streckenansicht verfügbar.
 - Kopfzeile und Navigation berücksichtigen die iOS-Sicherheitsbereiche (Notch, Home-Indikator).
 
@@ -139,7 +139,7 @@ Empfohlene Cloudflare-Pages-Einstellungen:
 
 Nach erfolgreichem Deployment die HTTPS-Adresse auf dem iPhone in Safari öffnen und den Standortzugriff erlauben. Optional über Safari → Teilen → Zum Home-Bildschirm hinzufügen.
 
-**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v54`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
+**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v55`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
 
 ## Entwicklung und Tests
 
@@ -195,13 +195,15 @@ Der native JSON-v1-Codec konvertiert Zeiten, behandelt ID-Kollisionen und bewahr
 
 ## Geplante Entwicklung
 
-Die zentrale Roadmap führt die Phasen 0–7, bestehende Funktionen, offene Aufgaben, Abnahmebedingungen und die Paketberichte zusammen. [Produktvision und Roadmap](docs/PRODUCT_VISION.md#zentrale-roadmap-der-masterinitiative) · [Rechenvertrag](docs/ANALYSIS_SPEC.md)
+Die zentrale Roadmap führt die Phasen 0–8, bestehende Funktionen, offene Aufgaben, Abnahmebedingungen und die Paketberichte zusammen. [Produktvision und Roadmap](docs/PRODUCT_VISION.md#zentrale-roadmap-der-masterinitiative) · [Rechenvertrag](docs/ANALYSIS_SPEC.md)
 
 **Grundprinzipien:** echte Messwerte statt erfundener Daten, jede Tour einzeln zugänglich, Gesamtstatistiken getrennt, lokale Speicherung zuerst und keine verpflichtenden Abos.
 
 ---
 
 ## Versionsverlauf
+
+**0.19.0** – Fünf Hauptbereiche, gemeinsame Darstellung, konsistente Archivübersicht und Schutz paralleler Aufzeichnungen.
 
 **0.18.0** – Wrapped Live, Annual, lokale Jahresstände und private PNG-Sammelkarten.
 
