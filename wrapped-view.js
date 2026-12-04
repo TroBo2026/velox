@@ -99,15 +99,6 @@
     callbacks=null;annualResult=null;archive=null;slides=[];
     $("yearContent").replaceChildren();$("wrappedContent").replaceChildren();
   }
-  function appearance(){
-    let theme=$("page-wrapped").dataset.theme||"system";try{theme=localStorage.getItem("velox-wrapped-theme")||theme;}catch{}
-    $("page-wrapped").dataset.theme=theme;
-    $("wr-theme").textContent="Darstellung · "+({light:"Hell",dark:"Dunkel",system:"System"}[theme]||"System");
-    $("wr-theme").onclick=()=>{const next={system:"light",light:"dark",dark:"system"}[theme];
-      try{localStorage.setItem("velox-wrapped-theme",next);}catch{}
-      $("page-wrapped").dataset.theme=next;appearance();
-    };
-  }
   function request(op,extra={}){
     const msg={op,id:++last,...extra},epoch=session;
     if(worker){worker.postMessage(msg);return;}
@@ -154,7 +145,7 @@
     }
     const midnight=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
     dayTimer=setTimeout(()=>callbacks?.refresh(),+midnight-now+80);
-    appearance();$("wr-live").onclick=()=>{mode="live";update();};$("wr-annual").onclick=()=>{mode="annual";update();};
+    $("wr-live").onclick=()=>{mode="live";update();};$("wr-annual").onclick=()=>{mode="annual";update();};
     for(const id of ["wr-start","wr-end","wr-period"])$(id).onchange=()=>update();
     $("wrappedYear").onchange=()=>{year=Number($("wrappedYear").value);update();};
     $("wr-status").textContent="Lokales Archiv wird gelesen …";request("init");

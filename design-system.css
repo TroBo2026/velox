@@ -1,0 +1,91 @@
+/* Shared surfaces, navigation and interaction sizes. Plots keep their own data palettes. */
+:root {
+  --type: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --surface: #112232;
+  --focus: #76b9ff;
+  --tracking: #2164c7;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f7f8;
+  --surface: #ffffff;
+  --panel: #ffffff;
+  --panel2: #e8eff1;
+  --line: #c3d1d6;
+  --text: #152b36;
+  --muted: #465e6a;
+  --teal: #006d62;
+  --teal2: #09796e;
+  --amber: #805609;
+  --red: #a5343d;
+  --focus: #174eae;
+}
+body {background:var(--bg);font-family:var(--type)}
+h1,h2,h3,.brand,.metric-card strong,.live-distance strong,.ride-distance,.live-grid strong {font-family:var(--type)}
+.app-shell {
+  padding-left:max(16px,env(safe-area-inset-left));
+  padding-right:max(16px,env(safe-area-inset-right));
+  padding-bottom:calc(110px + env(safe-area-inset-bottom));
+}
+.page {min-width:0;overflow-wrap:anywhere}
+.home-heading,.home-links,.section-link,.home-heading .primary-button {display:flex;align-items:center;gap:12px}
+.home-heading {justify-content:space-between;margin:10px 0 24px}
+.home-heading h1 {margin:5px 0 0;font-size:clamp(28px,5vw,45px)}
+.home-heading .primary-button {flex:none;gap:7px}
+.home-links {display:grid;align-items:stretch;grid-template-columns:repeat(2,minmax(0,1fr));margin:16px 0}
+.section-link {min-width:0;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:15px}
+.section-link svg {color:var(--teal);flex:none}
+.section-link small {display:block;margin-top:3px;color:var(--muted)}
+.group-title {font-size:1rem;margin:0 0 12px}
+.metric-card,.panel,.ride-card,.live-grid>div {background:var(--surface);border-color:var(--line);box-shadow:none}
+.metric-card::before {display:none}
+#page-home .metric-card:first-child {border-top:3px solid var(--teal)}
+.metric-foot,.nav-item {color:var(--muted)}
+.nav-item {justify-content:flex-end;min-height:56px;padding:0 0 1px}
+.nav-item:not(.nav-start)>span {height:29px}
+.nav-item small {font-size:11px}
+.bottom-nav {background:var(--surface);border-color:var(--line);padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}
+.nav-item.nav-start>span {height:44px;width:44px;background:var(--tracking);color:white;border-radius:50%}
+.nav-start.selected small {color:var(--focus)}
+.nav-item.selected:not(.nav-start)::before {top:-8px}
+.ui-icon {display:inline-block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+:focus-visible {outline:3px solid var(--focus);outline-offset:2px}
+h1:focus:not(:focus-visible) {outline:0}
+button:not(.leaflet-control),summary,.icon-button,select {min-height:44px}
+summary {align-content:center;cursor:pointer}
+select,input:not([type="checkbox"]):not([type="radio"]),button {max-width:100%}
+select {min-width:0;font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+#allRides,#moreRides {margin:14px 0}
+.tracking-actions {margin:12px 0}
+#diag-original {max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+.ride-card {grid-template-columns:minmax(0,1fr) auto}
+#diagnosticTools select {display:block;margin:8px 0;width:100%}
+[hidden] {display:none!important}
+:root[data-theme="light"] :is(.vx-pro-card,.vx-pro-subpanel,.vx-pro-quality,.wrapped-record,.wrapped-hero,.wrapped-story-grid>div,.ride-device-note,.vx-hint,.vx-tip,.vx-sheet,.toast) {
+  background:var(--surface);color:var(--text);border-color:var(--line)
+}
+:root[data-theme="light"] :is(.secondary-button,.map-tool-button,.map-ride-toggle,.map-select-label select,.vx-pro-refresh,.vx-field input,.vx-field select,.map-wrap .leaflet-control-zoom a,.detail-map .leaflet-control-zoom a) {
+  background:var(--panel2);color:var(--text);border-color:var(--line)
+}
+:root[data-theme="light"] :is(.map-tool-button.active,.vx-follow.active) {background:#d1ede9;color:#075b50}
+:root[data-theme="light"] :is(.danger-button,.danger-outline) {background:#fcf0f1;color:var(--red);border-color:#d9949c}
+:root[data-theme="light"] .ride-device-note :is(strong,span) {color:var(--muted)}
+:root[data-theme="light"] :is(.map-caption,.offline-map-empty) {color:#ebf4f8}
+:root[data-theme="light"] .leaflet-popup-content-wrapper {background:var(--surface);color:var(--text)}
+@media(max-width:440px) {
+  .home-links {gap:8px}
+  .section-link {align-items:flex-start;flex-direction:column;padding:12px}
+  .setting-row,.tracking-status {flex-wrap:wrap}
+  .home-heading {gap:8px}
+  .diag-panel table {font-size:.77rem;table-layout:fixed;width:100%}
+}
+@media(max-height:500px) and (orientation:landscape) {
+  .topbar {height:calc(48px + env(safe-area-inset-top))}
+  .bottom-nav {padding-top:4px;padding-bottom:max(4px,env(safe-area-inset-bottom))}
+  .nav-item {min-height:48px;gap:1px}
+  .nav-item.nav-start>span {width:34px;height:34px}
+}
+@media(prefers-reduced-motion:reduce) {
+  html {scroll-behavior:auto}
+  .page,.status-dot,.vx-svg,.vx-ring-value {animation:none!important}
+}
