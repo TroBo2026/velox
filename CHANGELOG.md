@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.2 – Adaptive Sensorfusion
+
+Neue Fahrten verwenden web-2.2. Die Auswertung kennzeichnet unsichere Rückkehrbewegungen und widersprüchliche Höhenbewegungen. Ein einzelner Tempoaussetzer kann durch einen fortlaufenden GPS-Verlauf und benachbarte Tempomeldungen bestätigt überbrückt werden.
+
 ## 0.19.1 – Offline-Aufzeichnung und unsichere GPS-Spitzen
 
 Neue Fahrten verwenden web-2.1. Die Auswertung prüft schwach lokalisierte Positionssprünge anhand von Gerätemeldungen und Nachbarintervallen. Ausstehende Beobachtungen werden auch bei ausbleibendem Folgefix, Verbindungsverlust und vor einer laufenden JSON-Sicherung gespeichert.

@@ -33,7 +33,7 @@
     const durationS = (cur.t - prev.t) / 1000;
     if (!finite(durationS) || durationS <= 0) return { kind: "gap", reason: "clock", durationS: 0 };
     if (durationS > FILTERS.maxGapSeconds) return { kind: "gap", reason: "gap", durationS };
-    if ((version === CURRENT || version === V2) && [prev,cur].some(p=>p.accuracy != null && !finite(p.accuracy))) {
+    if ((adaptiveSpeed(version) || version === V2) && [prev,cur].some(p=>p.accuracy != null && !finite(p.accuracy))) {
       return {kind:"gap", reason:"accuracy", durationS};
     }
     const acc = [prev.accuracy, cur.accuracy].filter(finite);
@@ -41,12 +41,12 @@
     const distanceM = haversine(prev, cur);
     if (!finite(distanceM) || distanceM > FILTERS.maxDistanceM) return { kind: "gap", reason: "jump", durationS };
     const speedKmh = distanceM / durationS * 3.6;
-    if (!finite(speedKmh) || (version !== CURRENT && speedKmh > FILTERS.maxSpeedKmh)) return { kind: "gap", reason: "speed", durationS };
+    if (!finite(speedKmh) || (!adaptiveSpeed(version) && speedKmh > FILTERS.maxSpeedKmh)) return { kind: "gap", reason: "speed", durationS };
     // Doppler-Stillstand nur bei plausibel kleinem Positionstempo (GPS-Rauschen) und wenn Doppler-Werte verlässlich sind.
     const dopplerStill = useDoppler !== false && finite(cur.speed) && cur.speed >= 0 &&
       cur.speed < FILTERS.stationaryDopplerMps && speedKmh < FILTERS.dopplerNoiseMaxKmh;
     const moving = distanceM >= FILTERS.minDistanceM && speedKmh >= FILTERS.minMovingSpeedKmh && !dopplerStill;
-    if ((version === CURRENT || version === V2) && !moving) {
+    if ((adaptiveSpeed(version) || version === V2) && !moving) {
       const reason = dopplerStill ? "sensor-still" : distanceM < FILTERS.minDistanceM ? "short-step" : "slow-step";
       return {kind:"stopped", reason, distanceM, durationS, speedKmh};
     }
@@ -66,13 +66,14 @@
     });
   }
 
-  const LEGACY = "web-0.13.1", V2 = "web-2.0", CURRENT = "web-2.1";
+  const LEGACY = "web-0.13.1", V2 = "web-2.0", V21 = "web-2.1", CURRENT = "web-2.2";
   const DRIFT_CAP_M = 20;
+  const adaptiveSpeed = version => version===V21 || version===CURRENT;
   function versionOf(ride) {
     return ride?.analysisVersion ?? LEGACY;
   }
   function prepare(ride, version) {
-    if (version !== CURRENT && version !== V2 && version !== LEGACY) throw new Error("Unbekannte Berechnungsversion.");
+    if (!adaptiveSpeed(version) && version !== V2 && version !== LEGACY) throw new Error("Unbekannte Berechnungsversion.");
     const stored = Array.isArray(ride?.points) ? ride.points : [];
     const raw = ride?.rawCapture;
     if (version === LEGACY) return {points:stored};
@@ -117,15 +118,31 @@
   }
   // Require local return evidence before extending the sensor's stationary veto.
   // Poor accuracy alone must never erase a short ride or a sustained straight line.
-  function stationaryReturn(a, b, c, pauses) {
-    const still = p => validPoint(p) && finite(p.speed) && p.speed >= 0 && p.speed < FILTERS.stationaryDopplerMps &&
-      finite(p.accuracy) && p.accuracy > 0;
-    if (!still(a) || !still(b) || !still(c) || overlapsPause(a.t,c.t,pauses)) return false;
-    const first = classify(a,b,false), second = classify(b,c,false);
-    if (first.kind !== "moving" || second.kind !== "moving") return false;
-    const radius = Math.min(DRIFT_CAP_M,a.accuracy,b.accuracy,c.accuracy);
-    return Math.max(first.distanceM,second.distanceM) <= radius &&
-      haversine(a,c) <= Math.min(first.distanceM,second.distanceM) / 3;
+  function localReturn(a,b,c,pauses,unmeasured=false) {
+    const eligible=p=>validPoint(p) && finite(p.accuracy) && p.accuracy>0 &&
+      (unmeasured ? p.speed==null && p.accuracy>DRIFT_CAP_M :
+        finite(p.speed) && p.speed>=0 && p.speed<FILTERS.stationaryDopplerMps);
+    if(!eligible(a)||!eligible(b)||!eligible(c)||overlapsPause(a.t,c.t,pauses))return false;
+    const first=classify(a,b,false),second=classify(b,c,false);
+    if(first.kind!=="moving" || second.kind!=="moving")return false;
+    const radius=Math.min(DRIFT_CAP_M,a.accuracy,b.accuracy,c.accuracy);
+    return Math.max(first.distanceM,second.distanceM)<=radius &&
+      haversine(a,c)<=Math.min(first.distanceM,second.distanceM)/3;
+  }
+  // Two same-direction changes above the vertical error with little resolved horizontal travel.
+  function verticalConflict(a,b,c,pauses){
+    const usable=p=>validPoint(p) && finite(p.accuracy) && p.accuracy>DRIFT_CAP_M &&
+      finite(p.alt) && p.alt>=-1000 && p.alt<=10000 && finite(p.altAccuracy) && p.altAccuracy>0 && p.altAccuracy<=35 &&
+      (p.speed==null || (finite(p.speed) && p.speed>=0 && p.speed<FILTERS.stationaryDopplerMps));
+    if(!usable(a)||!usable(b)||!usable(c)||overlapsPause(a.t,c.t,pauses))return false;
+    const rise=b.alt-a.alt, next=c.alt-b.alt;
+    if(rise*next<=0)return false;
+    function verticalStep(from,to,dz){
+      const step=classify(from,to,false,CURRENT);
+      return step.kind!=="gap" && Math.abs(dz)>from.altAccuracy+to.altAccuracy &&
+        Math.abs(dz)>2*step.distanceM && step.distanceM<Math.min(from.accuracy,to.accuracy);
+    }
+    return verticalStep(a,b,rise) && verticalStep(b,c,next);
   }
   // Adjacent steps must continue in roughly the same direction at a comparable pace.
   // Distances on the sphere also work at a longitude wrap or near a pole.
@@ -143,12 +160,23 @@
   function assessedInterval(points,i,pauses,useDoppler,version){
     const a=points[i-1],b=points[i],prior=points[i-2],next=points[i+1];
     const c=classify(a,b,useDoppler,version);
-    if(c.kind!=="moving" || (version!==CURRENT && version!==V2))return c;
+    if(version===CURRENT && c.reason==="sensor-still" && b.speed===0 && a.speed>0 && a.accuracy>0 && b.accuracy>0 &&
+        Math.max(a.accuracy,b.accuracy)<=DRIFT_CAP_M && matchesSensor(a,c.speedKmh) &&
+        next?.speed>0 && matchesSensor(next,c.speedKmh) && supportsStep(a,b,next,pauses)){
+      return classify(a,b,false,version);
+    }
+    if(version===CURRENT && c.kind!=="gap" && (verticalConflict(prior,a,b,pauses) || verticalConflict(a,b,next,pauses))){
+      return {...c,kind:"gap",reason:"vertical-conflict"};
+    }
+    if(c.kind!=="moving" || (!adaptiveSpeed(version) && version!==V2))return c;
     const imprecise=finite(a.accuracy) && finite(b.accuracy) &&
       Math.max(a.accuracy,b.accuracy)>20 && c.distanceM<=a.accuracy+b.accuracy;
-    if((useDoppler || (version===CURRENT && imprecise)) &&
-        (stationaryReturn(prior,a,b,pauses) || stationaryReturn(a,b,next,pauses))){
+    if((useDoppler || (adaptiveSpeed(version) && imprecise)) &&
+        (localReturn(prior,a,b,pauses) || localReturn(a,b,next,pauses))){
       return {...c,kind:"stopped",reason:"stationary-drift"};
+    }
+    if(version===CURRENT && imprecise && (localReturn(prior,a,b,pauses,true) || localReturn(a,b,next,pauses,true))){
+      return {...c,kind:"gap",reason:"uncertain-return"};
     }
     if(version===V2)return c;
     // A pair of independently timed low reports can contradict a positional peak.
@@ -544,7 +572,7 @@
       rejected:result.quality?.counts.rejected ?? null};
   }
   function validMetadata(ride) {
-    const known = v => v === LEGACY || v === V2 || v === CURRENT;
+    const known = v => v === LEGACY || v === V2 || adaptiveSpeed(v);
     const change = ride.analysisChange;
     return known(versionOf(ride)) && source.validCapture(ride.rawCapture,ride.points?.length) &&
       (ride.analysisRevision === undefined || (Number.isSafeInteger(ride.analysisRevision) && ride.analysisRevision >= 0)) &&
@@ -559,6 +587,6 @@
     const engine = createCore(elevation, source, {maxGapSeconds,maxHorizontalAccuracyM});
     return engine.analyze(ride,{...observations,version});
   }
-  return { assessedInterval, matchesSensor, gradeBands, intervalQuality, experiment, summary, validMetadata, LEGACY, CURRENT, versionOf, scanRide, speedProfile, FILTERS, GRADE, haversine, validPoint, classify, ridePauses, overlapsPause, scan, buildElevation, gradeSeries, gradeStats,
+  return { assessedInterval, adaptiveSpeed, matchesSensor, gradeBands, intervalQuality, experiment, summary, validMetadata, LEGACY, CURRENT, versionOf, scanRide, speedProfile, FILTERS, GRADE, haversine, validPoint, classify, ridePauses, overlapsPause, scan, buildElevation, gradeSeries, gradeStats,
     fastestKilometer, stopStats, splits, analyze, calcRide: analyze, quantile };
 });

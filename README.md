@@ -7,11 +7,11 @@
 
 VELOX ist ein local-first Fahrrad-Tracker. Die Produktvision steht in [`docs/PRODUCT_VISION.md`](docs/PRODUCT_VISION.md). Dieses Repository enthält einen testbaren **Web-App-Prototyp (PWA) für iPhone und iPad** sowie ein vorbereitetes **natives SwiftUI-Projekt** (`ios/`).
 
-**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0191) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
+**Inhalt:** [Aktueller Stand](#aktueller-stand--version-0192) · [Datenschutz](#datenschutz-und-datenspeicherung) · [Sensoren](#sensoren-und-messgenauigkeit) · [Grenzen](#grenzen-des-web-prototyps) · [Dateien](#dateien) · [Bereitstellung](#kostenlos-testen-und-bereitstellen) · [Entwicklung und Tests](#entwicklung-und-tests) · [Erster iPhone-Test](#erster-test-am-iphone-xr-webpwa) · [Kennzahlen](#wrapped-und-abgeleitete-kennzahlen) · [Native iOS App](#native-ios-app) · [Roadmap](#geplante-entwicklung) · [Versionsverlauf](#versionsverlauf)
 
 ---
 
-## Aktueller Stand – Version 0.19.1
+## Aktueller Stand – Version 0.19.2
 
 Der Diagnoseexport einer einzelnen Tour enthält die gespeicherte Quelle und den ausgewählten Rechenversuch. Das Beispiel ist vollständig synthetisch. [Rechenvertrag und lokales Lesen](docs/ANALYSIS_SPEC.md#diagnose-json-revision-2) · [JSON-Schema](docs/diagnostics-export.schema.json) · [Beispieldatei](tests/fixtures/diagnostics-synthetic.json) · [Geräte- und Messplan](docs/VALIDATION.md)
 
@@ -50,7 +50,7 @@ Unter **Home → Analytics** lassen sich Zeiträume und Kalendergruppen wählen.
 
 In der Detailansicht einer abgeschlossenen Fahrt öffnet **Neuberechnung vergleichen** eine Vorschau mit Distanz, Bewegungszeit, Intervallspitze, Stopps und Höhengewinn. **Diese Auswertung übernehmen** aktiviert die neue Version für die Fahrt. **Letzte Übernahme rückgängig machen** stellt die vorige Berechnung auch nach einem Neustart wieder her. Wer nur die Vorschau öffnet, verändert die Fahrt nicht.
 
-Neue Aufnahmen verwenden web-2.1 und speichern die Browserbeobachtungen zusätzlich zu den bisherigen Streckenpunkten. Bei Altaktivitäten zeigt die App, welche Datengrundlage verfügbar ist. JSON-Sicherungen enthalten genaue private Positionen einschließlich verworfener Beobachtungen. Sicherungen lokal aufbewahren und nur bewusst weitergeben.
+Neue Aufnahmen verwenden web-2.2 und speichern die Browserbeobachtungen zusätzlich zu den bisherigen Streckenpunkten. Bei Altaktivitäten zeigt die App, welche Datengrundlage verfügbar ist. JSON-Sicherungen enthalten genaue private Positionen einschließlich verworfener Beobachtungen. Sicherungen lokal aufbewahren und nur bewusst weitergeben.
 
 ### Diagnosezentrum, Labor und Replay
 
@@ -139,7 +139,7 @@ Empfohlene Cloudflare-Pages-Einstellungen:
 
 Nach erfolgreichem Deployment die HTTPS-Adresse auf dem iPhone in Safari öffnen und den Standortzugriff erlauben. Optional über Safari → Teilen → Zum Home-Bildschirm hinzufügen.
 
-**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v56`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
+**Wichtig bei jeder Änderung an App-Dateien:** In `sw.js` die Konstante `CACHE` hochzählen (zuletzt `velox-shell-v57`) und neue Dateien in die Liste `SHELL` aufnehmen. Der CI-Check meldet Dateien, die `index.html` lädt, aber im Offline-Cache fehlen.
 
 ## Entwicklung und Tests
 
@@ -202,6 +202,8 @@ Die zentrale Roadmap führt die Phasen 0–8, bestehende Funktionen, offene Aufg
 ---
 
 ## Versionsverlauf
+
+**0.19.2** – Unsichere horizontale Bewegung und einzelne Tempoaussetzer werden mit Nachbarmessungen geprüft.
 
 **0.19.1** – Lokale Sicherung bei Empfangsunterbrechung und Prüfung widersprüchlicher GPS-Geschwindigkeiten.
 

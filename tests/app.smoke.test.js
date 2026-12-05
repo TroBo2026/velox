@@ -62,7 +62,9 @@ const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.l
  const segmentsBeforePause=offlineSegmentCount();
  // Wrapped
  doc.getElementById("wr-period").value="month";
- docL.click.forEach(f=>f({target:{closest:()=>({dataset:{page:"wrapped"}})},preventDefault(){}}));await sleep(600);
+ docL.click.forEach(f=>f({target:{closest:()=>({dataset:{page:"wrapped"}})},preventDefault(){}}));
+ const deadline=Date.now()+10000;
+ while(!els.wrappedContent?.innerHTML.includes("Persönliche Rekorde") && Date.now()<deadline)await sleep(25);
  ok(/Persönliche Rekorde/.test(els.wrappedContent.innerHTML)&&!/NaN|undefined/.test(els.wrappedContent.innerHTML),"Wrapped gerendert ohne NaN/undefined");
  // Fahrradmodus ist der einzige verfügbare Aufzeichnungsmodus.
  els.startRide.listeners.click[0]();
@@ -141,10 +143,10 @@ const ok=(c,m)=>{if(!c){console.log("  ✗",m);process.exitCode=1}else console.l
  ok(["0,06 km","00:01:06","14,4 km/h"].every(label=>els.rideDetail.innerHTML.includes(label)),"Testsicherung liefert die erwarteten drei Kennzahlen ohne optionale Sensorwerte");
  const original=JSON.stringify(data.get("velox-demo-tempo"));
  els.previewAnalysis.onclick();
- ok(JSON.stringify(data.get("velox-demo-tempo"))===original&&els.analysisPreview.innerHTML.includes("web-2.1"),"Vorschau verändert die Altfahrt nicht");
+ ok(JSON.stringify(data.get("velox-demo-tempo"))===original&&els.analysisPreview.innerHTML.includes("web-2.2"),"Vorschau verändert die Altfahrt nicht");
  await els.applyAnalysis.onclick();
  const applied=data.get("velox-demo-tempo");
- ok(applied.analysisVersion==="web-2.1"&&applied.analysisChange.before.version==="web-0.13.1","Übernahme speichert Version und Vergleich");
+ ok(applied.analysisVersion==="web-2.2"&&applied.analysisChange.before.version==="web-0.13.1","Übernahme speichert Version und Vergleich");
  await els.undoAnalysis.onclick();
  const undone=data.get(applied.id);
  ok(undone.analysisVersion==="web-0.13.1"&&!undone.analysisChange&&JSON.stringify(undone.points)===JSON.stringify(JSON.parse(original).points),"Rückkehr zur alten Auswertung erhält Punkte und ID");

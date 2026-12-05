@@ -1,4 +1,4 @@
-/* VELOX 0.19.1 — local-first cycling tracker */
+/* VELOX 0.19.2 — local-first cycling tracker */
 (() => {
   "use strict";
   if(!window.VELOXCore||!window.VELOXCharts){
@@ -9,7 +9,7 @@
   const DB_NAME = "velox-local";
   const DB_VERSION = window.VELOXStorage.version;
   const STORE = "rides";
-  const APP_VERSION = "0.19.1";
+  const APP_VERSION = "0.19.2";
   const Core = window.VELOXCore;
   const Charts = window.VELOXCharts;
   const $ = (id) => document.getElementById(id);
@@ -813,7 +813,7 @@
     if(previous && !Core.overlapsPause(previous.t,last.t,Core.ridePauses(activeRide))){
       const version=Core.versionOf(activeRide);
       const interval=Core.assessedInterval(points,points.length-1,Core.ridePauses(activeRide),dopplerSeen,version);
-      if(version===Core.CURRENT){
+      if(Core.adaptiveSpeed(version)){
         if(interval.kind==="gap")return null;
         if(interval.kind==="stopped")return 0;
         return age<10000 && Core.matchesSensor(last,interval.speedKmh)?last.speed*3.6:interval.speedKmh;
@@ -821,7 +821,7 @@
       if(interval.kind==="gap")return null;
       if(age>=10000 || !dopplerSeen || !Number.isFinite(last.speed))return interval.kind==="moving"?interval.speedKmh:0;
     }
-    if(Core.versionOf(activeRide)===Core.CURRENT)return null;
+    if(Core.adaptiveSpeed(Core.versionOf(activeRide)))return null;
     const measured=last.speed;
     return age<10000 && (last.accuracy==null || (last.accuracy>=0 && last.accuracy<=Core.FILTERS.maxHorizontalAccuracyM)) && Number.isFinite(measured) &&
       measured>=0 && measured*3.6<=Core.FILTERS.maxSpeedKmh?measured*3.6:null;

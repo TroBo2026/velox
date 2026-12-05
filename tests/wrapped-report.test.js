@@ -61,3 +61,15 @@ test("80-ride archive reconciles Explorer and Analytics after replay",async()=>{
   assert.equal(model.net.version,X.VERSION);
   console.log("32080 synthetic fixes: cold model",Math.round(built-t),"ms; annual report",Math.round(end-built),"ms; report bytes",Buffer.byteLength(JSON.stringify(report)));
 });
+
+test("fused intervals agree in Analytics, Explorer and both Wrapped reports",async()=>{
+  const r=ride("fusion",date(2025,5,4),0,5);
+  r.points.forEach((p,i)=>{p.t=r.startedAt+i*1000;p.speed=i===2?0:5;});
+  r.endedAt=r.points.at(-1).t;
+  const model=await R.prepare([r]),summary=A.aggregate([{calc:C.analyze(r)}]);
+  const live=R.live(model,{unit:"year",date:"2025-05-04"},date(2026,1,1));
+  assert.deepEqual(live.stats,summary);
+  assert.deepEqual(R.annual(model,2025,date(2026,1,1)).stats,summary);
+  near(summary.distanceM,20);near(model.net.rides[0].total,summary.distanceM);
+  assert.equal(summary.movingSeconds,4);
+});

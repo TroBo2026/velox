@@ -294,3 +294,21 @@ Die zehn JavaScript-Testdateien, die Syntaxprüfung, das Diagnoseschema und die 
 Das Archiv zeichnet zunächst bis zu 40 Tourenkarten und lädt auf Wunsch je 40 weitere. Tourendetails lesen den einzelnen Datensatz über seinen Schlüssel. Bei der Heatmap mit 32.080 synthetischen Positionen lagen die Mediane vom Zoom bis zum nächsten Bild in einem lokalen Chromium-Lauf bei 16,6 ms auf 390 px und 16,4 ms auf 820 px Breite. Die gemessenen Maxima waren 20,3 bzw. 17,4 ms. Die Diagnoseprüfung verwendete 5.000 Punkte. Speicherverbrauch und Akkulaufzeit auf iOS wurden nicht gemessen. Die Gesamtauswertung liest weiterhin das lokale Archiv.
 
 **Freigabe und verbleibende Risiken.** Entwicklungsbranch `dev/phase8-refinement`, Offline-Shell 55. CI- und Pages-Läufe gehören zum veröffentlichten Commit. Die automatische Prüfung kann die tatsächliche GPS-Qualität, Unterbrechungen durch iOS, VoiceOver und den Energieverbrauch auf einer Testfahrt nicht nachweisen. Ohne Web Locks eine Aufzeichnung nur in einem VELOX-Fenster öffnen. Ein harter Prozessabbruch kann Beobachtungen seit dem letzten bestätigten Checkpoint kosten. Der nächste Nachweis ist eine Vergleichsfahrt im Vordergrund mit Sicherung vor und nach dem Test. Phase 7 ist verschoben. [Rechenvertrag](ANALYSIS_SPEC.md#phase-8--gemeinsame-anzeige-in-web-0190) · [Geräte- und Messplan](VALIDATION.md)
+
+## Paketbericht · Adaptive Sensorfusion, Web 0.19.2
+
+Ausgangsstand ist der veröffentlichte Patch 0.19.1 mit web-2.1. Die zentrale Data Engine nutzt weiterhin die vorhandenen Regeln für Intervallqualität, Richtungs- und Tempokonsistenz, Rückkehrmuster und Höhenhysterese. Drei gezielte Ergänzungen betreffen ungenaue Rückkehrbewegungen ohne Tempomessung, widersprüchliche vertikale Bewegung und einen isolierten Tempoaussetzer. Die Änderung benötigt weder eine Datenmigration noch eine zusätzliche Bibliothek.
+
+| Synthetischer Fall | Web 0.19.0 | Web 0.19.1 | Web 0.19.2 |
+|---|---:|---:|---:|
+| Stillstand mit pendelnder Ortung, Tempo fehlt · gewertete Distanz | 32 m | 24 m | 0 m, vier Intervalle ungeklärt |
+| Vertikale Bewegung mit 6 m kumulierter horizontaler Versetzung · gewertete Distanz | 6 m | 6 m | 0 m, vier Intervalle ungeklärt |
+| Gleichmäßige Fahrt mit einer falschen Tempo-Nullmeldung · Distanz / Bewegungszeit | 15 m / 3 s | 15 m / 3 s | 20 m / 4 s |
+| Echte 16-m-Kehrtwende bei gleicher Mehrdeutigkeit · gewertete Distanz | 16 m | 8 m | 0 m |
+| 600-m-Strecke mit 30 m Soll-Aufstieg und -Abstieg · gefilterter Gewinn / Verlust | 24,94 / 24,69 m | 24,94 / 24,69 m | 24,94 / 24,69 m |
+
+Eine 24-m-Route mit rechtwinkligen Kurven und eine 32-m-Gerade ohne Gerätetempo bleiben vollständig erhalten. In der vorhandenen synthetischen 3.973-Punkte-Prüfung liefern web-2.1 und web-2.2 jeweils 9.427,90 m und 3.769 s Bewegung. Ein eigener Abgleich prüft die gewertete Strecke zwischen Data Engine, Analytics, Explorer und beiden Wrapped-Rückblicken. Die Fehlerszenarien verwenden ausschließlich künstliche Beobachtungen. Die reale Fahrt vom 24.11. liegt nicht zur Wiederauswertung vor. Die gemeldeten 43,86 und 24,44 km/h dienen als Vergleichshinweise. Die Klassifikation verwendet weder den Zeitpunkt der gemeldeten Spitze noch deren Betrag als Filtergrenze.
+
+**Freigabeprüfung.** Alle elf JavaScript-Testdateien, die Syntaxprüfung, das Diagnose-Exportschema und die Wrapped-Zeitzonenprüfungen in Berlin und New York waren erfolgreich. Fünf lokale Chromium-Prüfungen deckten Offline-Aufzeichnung, Wiederherstellung, JSON-Sicherung, Neuberechnung und Rücknahme, Explorer, Wrapped sowie ein unterbrochenes App-Update ab. Ein physischer iPhone-Test mit GPS-Empfang steht aus.
+
+**Grenzen.** Eine echte kurze Rückfahrt ohne Tempodaten kann dieselben Beobachtungen liefern wie GPS-Drift. Die Tabelle zeigt den daraus entstehenden Distanzverlust. Der Höhenfilter dämpft auch reale Gipfel und Profilenden. Eine zuverlässige Aussage zur Genauigkeit auf der realen Fahrt erfordert die Originalzeitreihe und eine unabhängige Referenz. [Rechenvertrag](ANALYSIS_SPEC.md#web-0192--adaptive-sensorfusion-web-22)
