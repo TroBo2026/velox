@@ -1,5 +1,5 @@
 /* Versioned, same-origin PWA shell. A running document keeps its installed version. */
-const CACHE = "velox-shell-v56";
+const CACHE = "velox-shell-v57";
 const SHELL = [
   "./",
   "./index.html",

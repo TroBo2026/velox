@@ -193,6 +193,10 @@ test("one-second synthetic ride with stationary drift, accuracy tails and a rece
   });
   trace.endedAt=trace.points.at(-1).t;
   const {network:n}=await X.build([clean,trace]);
+  const previous=Core.analyze(trace,{version:"web-2.1"}),current=Core.analyze(trace);
+  for(const key of ["distanceM","movingSeconds","elevationGain","elevationLoss","maxSpeed"])
+    near(current[key],previous[key],1e-8);
+  console.log("3973-fix version comparison:",current.distanceM,current.movingSeconds,current.maxSpeed);
   const r=n.rides[1],diag=Diagnostics.open(trace),summary=Analytics.aggregate([{calc:Core.analyze(trace)}]);
   console.log("3973 synthetic fixes; true unique, measured unique, repeat gained, confirmed repeated, unresolved, accepted metres",
     x,length(visible(n)),r.growth,r.known,r.uncertain,r.total);

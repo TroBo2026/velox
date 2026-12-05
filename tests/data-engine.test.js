@@ -127,3 +127,52 @@ test("pre-ride synthetic weak fixes: unconfirmed speed, stationary return and ge
   interrupted.pauseIntervals=[{startedAt:base+1000,endedAt:base+2000}];
   assert.equal(Core.analyze(interrupted).intervals.length,0);
 });
+
+test("adaptive evidence separates uncertain returns, vertical motion and supported travel",()=>{
+  function compare(observations){
+    const r=ride(observations),raw=JSON.stringify(r);
+    const old=Core.analyze(r,{version:"web-2.1"}),fresh=Core.analyze(r);
+    assert.equal(JSON.stringify(r),raw);
+    return {old,fresh};
+  }
+  const fixes=(xs,fields)=>xs.map((x,i)=>gps(i,x,0,fields(i)));
+  const missing=()=>({accuracy:35,speed:null,altitude:null,altitudeAccuracy:null});
+  const noisy=compare(fixes([0,8,0,8,0],missing));
+  assert.ok(noisy.old.distanceM>0);
+  assert.equal(noisy.fresh.distanceM,0);
+  assert.equal(noisy.fresh.unknownSeconds,4.01);
+  assert.equal(noisy.fresh.stoppedGpsSeconds,0);
+  assert.equal(noisy.fresh.quality.reasons["uncertain-return"],4);
+  const straight=compare(fixes([0,8,16,24,32],missing));
+  assert.ok(Math.abs(straight.fresh.distanceM-32)<1e-6);
+  const vertical=compare(fixes([0,1.5,3,4.5,6],i=>({...missing(),altitude:80+6*i,altitudeAccuracy:1})));
+  assert.ok(vertical.old.distanceM>5);
+  assert.equal(vertical.fresh.distanceM,0);
+  assert.equal(vertical.fresh.quality.reasons["vertical-conflict"],4);
+  assert.equal(vertical.fresh.unknownSeconds,4.01);
+  assert.equal(vertical.fresh.elevationProfile.coveredM,0);
+  assert.equal(vertical.fresh.elevationProfile.barometerCount,0);
+  const dropout=compare(fixes([0,5,10,15,20],i=>({accuracy:4,speed:i===2?0:5})));
+  assert.ok(Math.abs(dropout.old.distanceM-15)<1e-6);
+  assert.ok(Math.abs(dropout.fresh.distanceM-20)<1e-6);
+  assert.equal(dropout.fresh.movingSeconds,4);
+  const stationary=compare(fixes([0,5,5,5,5],i=>({accuracy:4,speed:i<2?5:0})));
+  assert.equal(stationary.fresh.stoppedGpsSeconds,3);
+  assert.equal(stationary.fresh.movingSeconds,1);
+  // A genuine short out-and-back with missing speed and poor accuracy is ambiguous.
+  const realTurn=compare(fixes([0,8,0],missing));
+  assert.equal(realTurn.fresh.distanceM,0);
+  assert.ok(Math.abs(realTurn.old.distanceM-8)<1e-6);
+  const urban=ride(fixes([0,8,0,8,0],missing));
+  urban.pauseIntervals=[{startedAt:base+1000,endedAt:base+3000}];
+  const paused=Core.analyze(urban);
+  assert.equal(paused.pauseSeconds,2);
+  assert.equal(paused.totalSeconds,paused.movingSeconds+paused.stoppedGpsSeconds+paused.gapSeconds+paused.unknownSeconds+paused.pauseSeconds);
+  const bend=compare([[0,0],[6,0],[6,6],[0,6],[0,0]].map(([x,y],i)=>gps(i,x,y,{accuracy:5,speed:6})));
+  assert.ok(Math.abs(bend.fresh.distanceM-24)<1e-6);
+  const hill=compare(fixes(Array.from({length:121},(_,i)=>5*i),i=>({accuracy:4,speed:5,altitude:100+Math.min(i,120-i)*0.5,altitudeAccuracy:i%3===0?8:3})));
+  for(const key of ["elevationGain","elevationLoss"]){
+    assert.ok(hill.fresh[key]>23 && hill.fresh[key]<=30);
+    assert.equal(hill.fresh[key],hill.old[key]);
+  }
+});

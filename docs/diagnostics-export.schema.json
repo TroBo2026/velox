@@ -6,8 +6,8 @@
     "format": {"const": "velox-diagnostics"},
     "schema": {"const": 1},
     "revision": {"const": 2},
-    "activeVersion": {"enum": ["web-2.1", "web-2.0", "web-0.13.1"]},
-    "version": {"enum": ["web-2.1", "web-2.0", "web-0.13.1"]},
+    "activeVersion": {"enum": ["web-2.2", "web-2.1", "web-2.0", "web-0.13.1"]},
+    "version": {"enum": ["web-2.2", "web-2.1", "web-2.0", "web-0.13.1"]},
     "parameters": {
       "type": "object",
       "properties": {
@@ -79,7 +79,7 @@
       "properties": {
         "points": {"type": "array", "items": {}},
         "rawCapture": {"anyOf": [{"$ref": "#/$defs/rawCapture"}, {"type": "null"}]},
-        "analysisVersion": {"enum": ["web-2.1", "web-2.0", "web-0.13.1"]},
+        "analysisVersion": {"enum": ["web-2.2", "web-2.1", "web-2.0", "web-0.13.1"]},
         "startedAt": {"type": ["number", "null"]},
         "endedAt": {"type": ["number", "null"]},
         "pausedMs": {"type": ["number", "null"]},
@@ -178,7 +178,7 @@
     "summary": {
       "type": "object",
       "properties": {
-        "version": {"enum": ["web-2.1", "web-2.0", "web-0.13.1"]},
+        "version": {"enum": ["web-2.2", "web-2.1", "web-2.0", "web-0.13.1"]},
         "distanceM": {"type": "number"},
         "movingSeconds": {"type": "number"},
         "maxSpeed": {"type": ["number", "null"]},
