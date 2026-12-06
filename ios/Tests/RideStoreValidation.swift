@@ -83,6 +83,41 @@ struct RideStoreValidation {
         expect(afterDelete.count == 1, "delete removes only the requested ride")
         expect(afterDelete.first?.id == "store-ride-1", "delete preserves the unrelated original ride")
 
+        let archiveBefore = try Data(contentsOf: archiveURL)
+        var live = makeRide(id: "synthetic-draft", startedAt: original.startedAt)
+        live.endedAt = nil
+        live.status = "recording"
+        live.points = []
+        try await store.beginDraft(live)
+        var part = live
+        part.points = original.points
+        var liveWatch = watch
+        liveWatch.rideID = live.id
+        part.watchSamples = [liveWatch]
+        try await store.savePage(.init(savedAt: live.startedAt + 2, ride: part))
+        let archiveDuring = try Data(contentsOf: archiveURL)
+        expect(archiveDuring == archiveBefore, "recording pages never rewrite the archive")
+        let restarted = RideStore(fileURL: archiveURL)
+        let page = try await restarted.recoverableDraft()!
+        let recovered = page.interruptedRide()
+        expect(recovered.points == original.points && recovered.watchSamples == [liveWatch], "atomic page survives restart")
+        expect(recovered.pauseStarted == live.startedAt + 2 && recovered.status == "paused", "restart waits for user decision")
+        let snapshot = try await restarted.exportBackup()
+        let exported = try RideBackupCodec.importBackup(from: snapshot, existingIDs: [])
+        expect(exported.rides.count == 2, "backup includes active recording once")
+        var finish = recovered
+        finish.points = []
+        finish.watchSamples = []
+        finish.finishPause(at: live.startedAt + 12)
+        finish.endedAt = live.startedAt + 12
+        finish.status = "completed"
+        // Simulate process death after the last page but before archive commit.
+        try await restarted.appendPage(.init(savedAt: finish.endedAt!, ride: finish))
+        let secondRestart = RideStore(fileURL: archiveURL)
+        let afterCrash = try await secondRestart.loadAll()
+        let completed = afterCrash.filter { $0.id == live.id }
+        expect(completed.count == 1 && completed[0].pausedMs == 10_000, "finalization is replayable")
+        expect(completed[0].watchSamples == [liveWatch] && completed[0].points == original.points, "no lost or doubled observations")
         let corruptURL = directory.appendingPathComponent("Corrupt-v1.json")
         let corruptData = Data("{not valid json".utf8)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)

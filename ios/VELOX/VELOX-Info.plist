@@ -16,8 +16,10 @@
     <string>10</string>
     <key>NSMotionUsageDescription</key>
     <string>VELOX verwendet den Barometersensor für die Höhenmessung während einer ausdrücklich gestarteten Aufzeichnung.</string>
+    <key>UIBackgroundModes</key>
+    <array><string>location</string></array>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>VELOX benötigt deinen Standort, um eine von dir gestartete Fahrradtour aufzuzeichnen.</string>
+    <string>VELOX benötigt deinen Standort, um deine gestartete Tour auch bei gesperrtem Bildschirm aufzuzeichnen. Pause und Beenden stoppen die Standortaufnahme.</string>
     <key>UILaunchScreen</key>
     <dict/>
     <key>UISupportedInterfaceOrientations</key>

@@ -1,34 +1,35 @@
 import Combine
 import CoreLocation
 import Foundation
+import UIKit
 
-/// Foreground-first GPS recorder. It only requests location after the user taps Start.
-/// GPS and barometer observations are persisted locally with their original timestamps.
 @MainActor
 final class RideRecorder: NSObject, ObservableObject {
-    enum State: String {
-        case idle
-        case requestingPermission
-        case recording
-        case paused
-        case failed
-    }
-
-    @Published private(set) var state: State = .idle
+    enum State: String { case loading, idle, requestingPermission, preparing, recording, paused, interrupted, saving, failed }
+    @Published private(set) var state: State = .loading
     @Published private(set) var authorization: CLAuthorizationStatus
     @Published private(set) var currentRide: Ride?
-    @Published private(set) var distanceMeters: Double = 0
+    @Published private(set) var distanceMeters = 0.0
     @Published private(set) var lastAccuracyMeters: Double?
-    @Published private(set) var message = "Noch keine Tour gestartet."
+    @Published private(set) var message = "Lokale Aufzeichnung wird geprüft."
     @Published private(set) var persistenceError: String?
+    @Published private(set) var elevationAnalysis = RideElevationAnalysis(ride: nil)
 
     let barometer = BarometerService()
-
     private let manager = CLLocationManager()
     private let store: RideStore
-    private var segmentStartedAt: Double = 0
-    private var persistenceTask: Task<Void, Never>?
-    private var barometerSubscription: AnyCancellable?
+    private var metric = RideRouteMetrics.Accumulator()
+    private var pauses: [Range<Double>] = []
+    private var segmentStartedAt = 0.0
+    private var gpsCount = 0, barometerCount = 0
+    private var watchIDs = Set<String>()
+    private var waitingWatch: [WatchSensorSample] = []
+    private var dirty = false
+    private var writing = false
+    private var timer: Task<Void, Never>?
+    private var analysisTask: Task<Void, Never>?
+    private var lastAnalysis = Date.distantPast
+    private var subscription: AnyCancellable?
 
     init(store: RideStore = .shared) {
         self.store = store
@@ -39,257 +40,288 @@ final class RideRecorder: NSObject, ObservableObject {
         manager.distanceFilter = kCLDistanceFilterNone
         manager.activityType = .fitness
         manager.pausesLocationUpdatesAutomatically = false
-        // Deliberately no background updates or Always permission in this first stage.
-        manager.allowsBackgroundLocationUpdates = false
+        manager.showsBackgroundLocationIndicator = true
+        subscription = barometer.$latestSample.compactMap { $0 }.sink { [weak self] sample in
+            Task { @MainActor in self?.acceptBarometer(sample) }
+        }
+        Task { await restore() }
+    }
 
-        barometerSubscription = barometer.$latestSample
-            .compactMap { $0 }
-            .sink { [weak self] sample in
-                Task { @MainActor in
-                    self?.acceptBarometer(sample)
-                }
+    private func restore() async {
+        do {
+            if let page = try await store.restoreRecording() {
+                let ride = page.interruptedRide()
+                install(ride)
+                gpsCount = ride.points.count
+                barometerCount = ride.barometerSamples?.count ?? 0
+                for p in ride.points { metric.append(p, pauses: pauses) }
+                metric.finish(pauses: pauses)
+                distanceMeters = metric.distance
+                state = .interrupted
+                message = "Unterbrochene Tour gefunden. Fortsetzen oder beenden?"
+                updateElevation(force: true)
+            } else {
+                state = .idle
+                message = "Bereit für eine Tour."
             }
+            let samples = waitingWatch
+            waitingWatch.removeAll()
+            for sample in samples { acceptWatchSample(sample) }
+        } catch { fail(error) }
     }
 
-    var elevationSummary: RideElevationSummary {
-        RideElevationSummary(samples: currentRide?.barometerSamples ?? [])
-    }
-
-    var elevationAnalysis: RideElevationAnalysis {
-        RideElevationAnalysis(ride: currentRide)
+    private func install(_ ride: Ride) {
+        currentRide = ride
+        metric = .init()
+        pauses = ride.routePauses
+        watchIDs = Set((ride.watchSamples ?? []).map(\.id))
+        distanceMeters = 0
+        lastAccuracyMeters = nil
+        gpsCount = 0
+        barometerCount = 0
+        dirty = false
+        elevationAnalysis = RideElevationAnalysis(ride: nil)
+        lastAnalysis = .distantPast
     }
 
     func start() {
         guard state == .idle || (state == .failed && persistenceError == nil) else { return }
-        persistenceError = nil
+        guard UIApplication.shared.applicationState == .active else { return }
         switch manager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
-            beginNewRide()
+            let now = Date().timeIntervalSince1970
+            let ride = Ride(id: UUID().uuidString, startedAt: now, pausedMs: 0,
+                            status: "recording", points: [], barometerSamples: [], watchSamples: [])
+            state = .preparing
+            message = "Tour wird lokal angelegt."
+            install(ride)
+            Task {
+                do {
+                    try await store.beginDraft(ride)
+                    activate()
+                    let samples = waitingWatch
+                    waitingWatch.removeAll()
+                    for sample in samples { acceptWatchSample(sample) }
+                } catch { fail(error) }
+            }
         case .notDetermined:
             state = .requestingPermission
-            message = "Standortfreigabe wird angefragt."
             manager.requestWhenInUseAuthorization()
-        case .denied, .restricted:
+        default:
             state = .failed
-            message = "Standortzugriff ist gesperrt. Bitte in iOS-Einstellungen prüfen."
-        @unknown default:
-            state = .failed
-            message = "Standortfreigabe konnte nicht geprüft werden."
+            message = "Bitte den Standortzugriff in den iOS-Einstellungen erlauben."
         }
+    }
+
+    private func activate() {
+        guard UIApplication.shared.applicationState == .active,
+              [.authorizedAlways,.authorizedWhenInUse].contains(manager.authorizationStatus) else {
+            currentRide?.beginPause(at: Date().timeIntervalSince1970)
+            currentRide?.status = "paused"
+            pauses = currentRide?.routePauses ?? []
+            state = .paused
+            message = "Zum Fortsetzen VELOX öffnen und Standortzugriff erlauben."
+            saveNow()
+            return
+        }
+        segmentStartedAt = Date().timeIntervalSince1970
+        state = .recording
+        manager.allowsBackgroundLocationUpdates = true
+        manager.startUpdatingLocation()
+        if barometer.isAvailable { barometer.start() }
+        message = "Tour aktiv · GPS auch bei gesperrtem Bildschirm angefordert."
+    }
+
+    private func stopSensors() {
+        manager.stopUpdatingLocation()
+        manager.allowsBackgroundLocationUpdates = false
+        barometer.stop()
     }
 
     func pause() {
-        guard state == .recording, var ride = currentRide else { return }
-        manager.stopUpdatingLocation()
-        // A resumed ride starts a fresh GPS segment. Never compare its first
-        // fix with the pre-pause location or count movement made while paused.
-        barometer.stop()
-        let now = Date().timeIntervalSince1970
-        ride.status = "paused"
-        ride.beginPause(at: now)
-        currentRide = ride
+        guard state == .recording else { return }
+        stopSensors()
+        metric.finish(pauses: pauses)
+        distanceMeters = metric.distance
+        currentRide?.beginPause(at: Date().timeIntervalSince1970)
+        currentRide?.status = "paused"
+        pauses = currentRide?.routePauses ?? []
         state = .paused
-        message = "Tour pausiert. GPS und Barometer sind gestoppt; beim Fortsetzen beginnt eine neue Barometersitzung."
-        persist(ride)
+        message = "Pausiert · Standortaufnahme aus."
+        saveNow()
     }
 
     func resume() {
-        guard state == .paused, var ride = currentRide else { return }
-        let now = Date().timeIntervalSince1970
-        segmentStartedAt = now
-        ride.finishPause(at: now)
-        ride.status = "recording"
-        currentRide = ride
-        state = .recording
-        message = "Tour läuft. GPS- und Barometerdaten werden lokal gespeichert."
-        if barometer.isAvailable { barometer.start() }
-        manager.startUpdatingLocation()
-        persist(ride)
+        guard state == .paused || state == .interrupted else { return }
+        guard UIApplication.shared.applicationState == .active,
+              [.authorizedAlways,.authorizedWhenInUse].contains(manager.authorizationStatus) else {
+            message = "Zum Fortsetzen VELOX öffnen und Standortzugriff erlauben."
+            return
+        }
+        currentRide?.finishPause(at: Date().timeIntervalSince1970)
+        currentRide?.status = "recording"
+        pauses = currentRide?.routePauses ?? []
+        activate()
+        saveNow()
     }
 
     func stop() {
-        guard state == .recording || state == .paused, var ride = currentRide else { return }
-        manager.stopUpdatingLocation()
-        barometer.stop()
-        let end = Date().timeIntervalSince1970
-        ride.finishPause(at: end)
-        ride.endedAt = end
-        ride.status = "completed"
-        currentRide = ride
-        state = .idle
-        message = "Tour beendet. Wird gespeichert …"
-        persist(ride)
+        guard [.recording,.paused,.interrupted].contains(state) else { return }
+        stopSensors()
+        metric.finish(pauses: pauses)
+        distanceMeters = metric.distance
+        let now = Date().timeIntervalSince1970
+        currentRide?.finishPause(at: now)
+        currentRide?.endedAt = now
+        currentRide?.status = "completed"
+        state = .saving
+        message = "Tour wird im Archiv gesichert."
+        saveNow()
     }
 
-    /// Applies a Watch control only when it references the currently active ride.
     func handleWatchCommand(_ command: WatchRideCommand) {
-        guard currentRide?.id == command.rideID else { return }
+        guard currentRide?.id == command.rideID, state != .interrupted else { return }
         switch command.action {
-        case .pause:
-            if state == .recording { pause() }
-        case .resume:
-            if state == .paused { resume() }
-        case .stop:
-            if state == .recording || state == .paused { stop() }
+        case .pause: pause()
+        case .resume: resume()
+        case .stop: stop()
         }
     }
 
-    /// Persists a real Watch observation to its exact tour ID. Delayed Watch
-    /// deliveries can still be attached after the ride has ended.
     func acceptWatchSample(_ sample: WatchSensorSample) {
-        let previousWrite = persistenceTask
-        persistenceTask = Task { [weak self] in
-            await previousWrite?.value
-            guard let self else { return }
+        guard sample.isValidObservation() else { return }
+        if state == .preparing {
+            waitingWatch.append(sample)
+            return
+        }
+        Task {
             do {
                 try await store.appendWatchSample(sample)
-                if var ride = currentRide, ride.id == sample.rideID {
-                    var samples = ride.watchSamples ?? []
-                    if !samples.contains(where: { $0.id == sample.id }) {
-                        samples.append(sample)
-                        samples.sort { $0.timestampMs < $1.timestampMs }
-                        ride.watchSamples = samples
-                        currentRide = ride
-                    }
+                if currentRide?.id == sample.rideID, watchIDs.insert(sample.id).inserted {
+                    currentRide?.watchSamples?.append(sample)
                 }
-                persistenceError = nil
             } catch {
-                persistenceError = "Watch-Messwert konnte nicht gespeichert werden: \(error.localizedDescription)"
+                message = "Watch-Probe konnte nicht gespeichert werden: " + error.localizedDescription
             }
         }
-    }
-
-    private func beginNewRide() {
-        let now = Date().timeIntervalSince1970
-        segmentStartedAt = now
-        let ride = Ride(
-            id: UUID().uuidString,
-            name: nil,
-            startedAt: now,
-            endedAt: nil,
-            pausedMs: 0,
-            pauseStarted: nil,
-            status: "recording",
-            points: [],
-            barometerSamples: [],
-            importedFromId: nil
-        )
-        currentRide = ride
-        distanceMeters = 0
-        lastAccuracyMeters = nil
-        state = .recording
-        message = "Tour wird lokal angelegt. Sensoren starten nach erfolgreicher Speicherung."
-        persist(ride, inserting: true, startGPSAfterInsert: true)
     }
 
     private func accept(_ location: CLLocation) {
-        guard state == .recording, var ride = currentRide else { return }
-        let now = Date()
-        guard location.horizontalAccuracy.isFinite, location.horizontalAccuracy >= 0,
+        guard state == .recording, location.horizontalAccuracy.isFinite, location.horizontalAccuracy >= 0,
               location.timestamp.timeIntervalSince1970 >= segmentStartedAt,
-              abs(location.timestamp.timeIntervalSince(now)) <= 10,
-              location.coordinate.latitude.isFinite,
-              location.coordinate.longitude.isFinite,
-              (-90...90).contains(location.coordinate.latitude),
-              (-180...180).contains(location.coordinate.longitude) else {
-            return
-        }
-
-        // Retain every valid raw location observation. Movement quality and
-        // distance filtering happen later in the shared MTB-aware metrics layer.
-
-        let altitudeIsValid = location.verticalAccuracy >= 0 && location.altitude.isFinite
-        var point = RidePoint(
-            lat: location.coordinate.latitude,
-            lon: location.coordinate.longitude,
-            t: location.timestamp.timeIntervalSince1970,
-            alt: altitudeIsValid ? location.altitude : nil,
-            altAccuracy: altitudeIsValid ? location.verticalAccuracy : nil,
-            altSource: altitudeIsValid ? "coreLocation" : nil,
-            pressureKPa: nil,
-            accuracy: location.horizontalAccuracy
-        )
-        if location.speed.isFinite, location.speed >= 0 { point.additionalFields["speed"] = .number(location.speed) }
-        if location.course.isFinite, location.course >= 0 { point.additionalFields["heading"] = .number(location.course) }
-        ride.points.append(point)
-        currentRide = ride
-        distanceMeters = RideRouteMetrics.scan(ride.points, pauses: ride.routePauses)
+              location.timestamp.timeIntervalSinceNow <= 10,
+              CLLocationCoordinate2DIsValid(location.coordinate) else { return }
+        let hasAltitude = location.verticalAccuracy.isFinite && location.verticalAccuracy >= 0 && location.altitude.isFinite
+        var p = RidePoint(lat: location.coordinate.latitude, lon: location.coordinate.longitude,
+                          t: location.timestamp.timeIntervalSince1970, alt: hasAltitude ? location.altitude : nil,
+                          altAccuracy: hasAltitude ? location.verticalAccuracy : nil, altSource: hasAltitude ? "coreLocation" : nil,
+                          pressureKPa: nil, accuracy: location.horizontalAccuracy)
+        if location.speed.isFinite, location.speed >= 0 { p.additionalFields["speed"] = .number(location.speed) }
+        if location.speedAccuracy.isFinite, location.speedAccuracy >= 0 { p.additionalFields["speedAccuracy"] = .number(location.speedAccuracy) }
+        if location.course.isFinite, location.course >= 0 { p.additionalFields["heading"] = .number(location.course) }
+        currentRide?.points.append(p)
+        metric.append(p, pauses: pauses)
+        distanceMeters = metric.distance
         lastAccuracyMeters = location.horizontalAccuracy
-        message = "Aufzeichnung aktiv · GPS ±\(String(format: "%.0f", location.horizontalAccuracy)) m"
-        persist(ride)
+        changed()
     }
 
     private func acceptBarometer(_ sample: BarometerSample) {
-        guard state == .recording, var ride = currentRide,
-              sample.sessionID == barometer.activeSessionID,
-              sample.timestampMs > 0,
-              sample.pressureKPa.isFinite, sample.pressureKPa > 0,
-              sample.relativeAltitudeM.isFinite else { return }
-        if let last = ride.barometerSamples?.last,
-           sample.timestampMs <= last.timestampMs { return }
-        ride.barometerSamples = (ride.barometerSamples ?? []) + [sample]
-        currentRide = ride
-        persist(ride)
+        guard state == .recording, sample.sessionID == barometer.activeSessionID,
+              sample.timestampMs > (currentRide?.barometerSamples?.last?.timestampMs ?? 0),
+              sample.pressureKPa.isFinite, sample.pressureKPa > 0, sample.relativeAltitudeM.isFinite else { return }
+        currentRide?.barometerSamples?.append(sample)
+        changed()
     }
 
-    private func persist(_ ride: Ride, inserting: Bool = false, startGPSAfterInsert: Bool = false) {
-        // Chain writes so rapid GPS/barometer callbacks cannot overtake one another.
-        let previousWrite = persistenceTask
-        persistenceTask = Task { [weak self] in
-            await previousWrite?.value
-            guard let self else { return }
+    private func updateElevation(force: Bool = false) {
+        guard analysisTask == nil, let ride = currentRide,
+              force || Date().timeIntervalSince(lastAnalysis) >= 30 else { return }
+        lastAnalysis = Date()
+        analysisTask = Task {
+            let result = await Task.detached(priority: .utility) { RideElevationAnalysis(ride: ride) }.value
+            if currentRide?.id == ride.id { elevationAnalysis = result }
+            analysisTask = nil
+        }
+    }
+
+    private func changed() {
+        dirty = true
+        guard timer == nil else { return }
+        timer = Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            timer = nil
+            flush()
+        }
+    }
+
+    func flush() {
+        guard dirty, !writing, let ride = currentRide,
+              [.recording,.paused,.interrupted,.saving].contains(state) else { return }
+        timer?.cancel()
+        timer = nil
+        writing = true
+        dirty = false
+        // A page is proportional to the new data since the last durable commit.
+        var delta = ride
+        delta.points = Array(ride.points.dropFirst(gpsCount))
+        delta.barometerSamples = Array((ride.barometerSamples ?? []).dropFirst(barometerCount))
+        delta.watchSamples = [] // Watch deliveries have their own durable receipts.
+        let counts = (ride.points.count, ride.barometerSamples?.count ?? 0)
+        let page = RideStore.DraftPage(savedAt: Date().timeIntervalSince1970, ride: delta)
+        Task {
             do {
-                if inserting {
-                    try await store.insert(ride)
-                } else {
-                    try await store.checkpoint(ride)
-                }
-                persistenceError = nil
-                if ride.status == "completed", state == .idle, currentRide?.id == ride.id {
+                try await store.savePage(page)
+                (gpsCount, barometerCount) = counts
+                writing = false
+                if page.ride.status == "completed" {
+                    state = .idle
                     message = "Tour beendet und lokal gespeichert."
+                    let samples = waitingWatch
+                    waitingWatch.removeAll()
+                    for sample in samples { acceptWatchSample(sample) }
                 }
-                if startGPSAfterInsert, state == .recording, currentRide?.id == ride.id {
-                    if barometer.isAvailable { barometer.start() }
-                    manager.startUpdatingLocation()
-                    message = barometer.isAvailable
-                        ? "GPS- und Barometeraufzeichnung aktiv. Daten werden lokal gespeichert."
-                        : "GPS-Aufzeichnung aktiv. Auf diesem iPhone ist kein Barometer verfügbar."
-                }
+                updateElevation()
+                if dirty && timer == nil { flush() }
             } catch {
-                persistenceError = error.localizedDescription
-                message = "Speicherfehler – Aufzeichnung aus Sicherheitsgründen gestoppt: \(error.localizedDescription)"
-                manager.stopUpdatingLocation()
-                barometer.stop()
-                state = .failed
-                // Keep currentRide in memory; never discard the last recoverable state.
+                writing = false
+                dirty = true
+                fail(error)
             }
         }
+    }
+
+    private func saveNow() {
+        dirty = true
+        timer?.cancel()
+        timer = nil
+        flush()
+    }
+
+    private func fail(_ error: Error) {
+        stopSensors()
+        timer?.cancel()
+        timer = nil
+        state = .failed
+        persistenceError = error.localizedDescription
+        message = "Speicherung unterbrochen. Der letzte gesicherte Stand bleibt lokal erhalten."
     }
 }
 
 extension RideRecorder: CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorization = manager.authorizationStatus
-        guard state == .requestingPermission else { return }
-        switch manager.authorizationStatus {
-        case .authorizedWhenInUse, .authorizedAlways:
-            beginNewRide()
-        case .denied, .restricted:
-            state = .failed
-            message = "Standortzugriff wurde nicht erteilt."
-        case .notDetermined:
-            break
-        @unknown default:
-            state = .failed
-            message = "Unbekannter Standortstatus."
+        if state == .recording && ![.authorizedWhenInUse,.authorizedAlways].contains(authorization) { pause() }
+        if state == .requestingPermission && authorization != .notDetermined {
+            state = .idle
+            start()
         }
     }
-
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         for location in locations { accept(location) }
     }
-
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        message = "GPS-Fehler: \(error.localizedDescription)"
+        message = "GPS-Meldung: " + error.localizedDescription
     }
 }

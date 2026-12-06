@@ -5,6 +5,7 @@ struct RideAnalysisValidation {
     private static let defaultSessionID = UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!
 
     static func main() {
+        testIncrementalFusion()
         testEmptyRide()
         testMalformedGPSIsIgnoredWithoutCrashing()
         testStableGPSCalibration()
@@ -21,7 +22,37 @@ struct RideAnalysisValidation {
         testMTBFastDescentIsPreserved()
         testMTBAccuracyEnvelopeIsNotOverlyStrict()
         testCalibratorRejectsCrossSessionAndOutOfOrderSamples()
-        print("VELOX elevation, route-distance and calibration validation: 16 cases passed")
+        print("VELOX elevation, route-distance and calibration validation: all cases passed")
+    }
+
+    private static func testIncrementalFusion() {
+        let start = 1_700_000_000.0
+        let scale = 111_320 * cos(51.0 * .pi / 180)
+        func fix(_ t: Int, _ x: Double, _ accuracy: Double, _ speed: Double?, _ height: Double? = nil) -> RidePoint {
+            var p = gpsPoint(time: start + Double(t), altitude: height, longitude: 13+x/scale, accuracy: accuracy)
+            p.altAccuracy = height == nil ? nil : 1
+            if let speed { p.additionalFields["speed"] = .number(speed) }
+            return p
+        }
+        let spike = [fix(0,0,5,nil), fix(1,70,5,nil), fix(2,0,5,nil), fix(3,5,5,nil)]
+        expect((4.9...5.1).contains(RideRouteMetrics.scan(spike)), "isolated 70 m excursion and return excluded")
+        let elevator = (0..<8).map { fix($0, Double($0), 35, nil, Double($0)*6) }
+        expect(RideRouteMetrics.scan(elevator) == 0, "resolved vertical movement with weak horizontal fixes")
+        let stopped = [0,5,-4,7,0].enumerated().map { fix($0.offset, Double($0.element),35,0) }
+        expect(RideRouteMetrics.scan(stopped) == 0, "zero-speed stationary drift")
+        let fast = [fix(0,0,5,55),fix(1,55,5,55)]
+        expect(RideRouteMetrics.scan(fast) > 54, "reported fast segment above old limit is retained")
+        let supported = (0..<4).map { fix($0,Double($0)*55,5,nil) }
+        expect(RideRouteMetrics.scan(supported) > 164, "consistent fast neighbours support missing device speed")
+        var uncertain = fast
+        for i in uncertain.indices { uncertain[i].additionalFields["speedAccuracy"] = .number(100) }
+        expect(RideRouteMetrics.scan(uncertain) == 0, "unreliable speed cannot confirm an isolated spike")
+        let long = (0..<10_000).map { fix($0,Double($0)*3,5,3) }
+        var stream = RideRouteMetrics.Accumulator()
+        for p in long { stream.append(p) }
+        stream.finish()
+        let replay = RideRouteMetrics.scan(long)
+        expect(replay == stream.distance && (29_900...30_100).contains(replay), "10000-fix stream agrees with replay")
     }
 
     private static func testEmptyRide() {

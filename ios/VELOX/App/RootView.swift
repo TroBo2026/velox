@@ -9,8 +9,9 @@ private enum VELOXStyle {
 }
 
 struct RootView: View {
-    @StateObject private var recorder = RideRecorder()
-    @StateObject private var watch = WatchConnectivityService()
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject var recorder: RideRecorder
+    @ObservedObject var watch: WatchConnectivityService
 
     var body: some View {
         TabView {
@@ -25,6 +26,9 @@ struct RootView: View {
         }
         .tint(VELOXStyle.accent)
         .preferredColorScheme(.dark)
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { recorder.flush() }
+        }
         .onReceive(watch.$latestSample.compactMap { $0 }) { sample in
             recorder.acceptWatchSample(sample)
         }
@@ -126,6 +130,9 @@ private struct RideControlCard: View {
 
     private var stateLabel: String {
         switch recorder.state {
+        case .loading, .preparing: return "VORBEREITUNG"
+        case .saving: return "SPEICHERT"
+        case .interrupted: return "UNTERBROCHEN"
         case .recording: return "AKTIV"
         case .paused: return "PAUSIERT"
         case .requestingPermission: return "BERECHTIGUNG"
@@ -164,7 +171,7 @@ private struct RideControlCard: View {
                         .buttonStyle(.bordered)
                     Button("Beenden", systemImage: "stop.fill", role: .destructive) { recorder.stop() }
                         .buttonStyle(.borderedProminent)
-                } else if recorder.state == .paused {
+                } else if recorder.state == .paused || recorder.state == .interrupted {
                     Button("Fortsetzen", systemImage: "play.fill") { recorder.resume() }
                         .buttonStyle(.borderedProminent)
                     Button("Beenden", systemImage: "stop.fill", role: .destructive) { recorder.stop() }
@@ -172,11 +179,11 @@ private struct RideControlCard: View {
                 } else {
                     Button("Tour starten", systemImage: "record.circle.fill") { recorder.start() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(recorder.state == .requestingPermission || (recorder.state == .failed && recorder.persistenceError != nil))
+                        .disabled(recorder.state != .idle && !(recorder.state == .failed && recorder.persistenceError == nil))
                 }
             }
             .tint(VELOXStyle.accent)
-            Text("GPS und Barometer starten erst nach deinem Tastendruck. Die aktuelle iPhone-Aufzeichnung ist vordergrundorientiert; App-Wechsel oder Display-Sperre können sie unterbrechen.")
+            Text("GPS und Barometer starten erst nach deinem Tastendruck. Bei aktiver Tour zeigt iOS die Standortnutzung im Hintergrund an. Pause und Beenden schalten GPS aus.")
                 .font(.caption2).foregroundStyle(VELOXStyle.muted)
         }
         .veloxCard()
@@ -306,7 +313,7 @@ private struct ReadinessCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Nächste native Ausbaustufen", systemImage: "list.bullet").font(.headline)
-            ReadinessRow(title: "Core Location GPS-Recorder", detail: "Vordergrund-Grundfunktion implementiert · Gerätetest offen")
+            ReadinessRow(title: "Core Location GPS-Recorder", detail: "Hintergrundaufnahme eingerichtet · Gerätetest offen")
             ReadinessRow(title: "Core Motion", detail: "Echte Barometerproben mit Zeitstempel · Auswertung vorläufig")
             ReadinessRow(title: "Höhenanalyse", detail: "GPS-Referenzoffset per Median · Rohdaten bleiben erhalten · Gerätetest offen")
             ReadinessRow(title: "Lokales Tourenarchiv", detail: "Persistenz implementiert · Geräte- und Migrationstests offen")

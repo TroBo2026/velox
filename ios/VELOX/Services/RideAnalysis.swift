@@ -21,32 +21,9 @@ struct RideSlopePoint: Equatable, Identifiable {
 /// Shared GPS route-distance policy used by live recording, analysis and archive.
 /// Invalid fixes break continuity; gaps and implausible jumps are never bridged.
 enum RideRouteMetrics {
-    /// MTB recordings can contain short technical sections and very fast descents.
-    /// Keep a generous accuracy envelope and judge jumps by elapsed time, not a
-    /// fixed distance cap. Raw observations are never modified by this policy.
     static let maximumGapSeconds = 30.0
     static let maximumAcceptedAccuracyMeters = 50.0
     static let minimumSegmentMeters = 1.0
-    static let minimumJumpAllowanceMeters = 80.0
-    static let maximumPlausibleSpeedMetersPerSecond = 45.0
-
-    static func isPlausibleSegment(
-        distanceMeters: Double,
-        elapsedSeconds: Double,
-        previousAccuracyMeters: Double,
-        currentAccuracyMeters: Double
-    ) -> Bool {
-        guard distanceMeters.isFinite, elapsedSeconds.isFinite, elapsedSeconds > 0 else {
-            return false
-        }
-        let uncertaintyAllowance = max(0, previousAccuracyMeters) + max(0, currentAccuracyMeters)
-        let allowedDistance = max(
-            minimumJumpAllowanceMeters,
-            elapsedSeconds * maximumPlausibleSpeedMetersPerSecond + uncertaintyAllowance
-        )
-        return distanceMeters <= allowedDistance
-    }
-
     struct RoutePoint {
         let coordinate: CLLocationCoordinate2D
         let timestampMs: Int64
@@ -66,44 +43,107 @@ enum RideRouteMetrics {
         return Int64(milliseconds)
     }
 
-    /// One pass for the distance counter, the map and elevation sampling.
+    /// One-fix lookahead, shared by live capture and deterministic archive replay.
+    struct Accumulator {
+        private var anchor: RidePoint?
+        private var pending: RidePoint?
+        private var precedingAnchor: RidePoint?
+        private var latestTime = -Double.infinity
+        private(set) var distance = 0.0
+        private var segment = 0
+
+        private func speed(_ p: RidePoint) -> Double? {
+            guard case let .number(s)? = p.additionalFields["speed"], s.isFinite, s >= 0 else { return nil }
+            if case let .number(error)? = p.additionalFields["speedAccuracy"],
+               !error.isFinite || error < 0 || error > max(1, 0.25*s) { return nil }
+            return s
+        }
+
+        private func length(_ a: RidePoint, _ b: RidePoint) -> Double {
+            CLLocation(latitude: a.lat, longitude: a.lon).distance(from: CLLocation(latitude: b.lat, longitude: b.lon))
+        }
+
+        private func usable(_ p: RidePoint) -> Bool {
+            timestampMilliseconds(from: p.t) != nil && (-90...90).contains(p.lat) &&
+                (-180...180).contains(p.lon) && p.accuracy.map { (0...maximumAcceptedAccuracyMeters).contains($0) } == true
+        }
+
+        private func connected(_ a: RidePoint, _ b: RidePoint, _ pauses: [Range<Double>]) -> Bool {
+            usable(a) && usable(b) && b.t > a.t && b.t - a.t <= maximumGapSeconds &&
+                !pauses.contains { a.t < $0.upperBound && b.t > $0.lowerBound }
+        }
+
+        private func consistent(_ a: RidePoint, _ b: RidePoint, _ c: RidePoint, _ pauses: [Range<Double>]) -> Bool {
+            guard connected(a,b,pauses), connected(b,c,pauses) else { return false }
+            let x = length(a,b), y = length(b,c)
+            let v = x / (b.t-a.t), w = y / (c.t-b.t)
+            return min(v,w) >= 0.65 * max(v,w) && length(a,c) >= 0.85 * (x+y)
+        }
+
+        mutating func append(_ point: RidePoint, pauses: [Range<Double>] = [], visit: (RoutePoint) -> Void = { _ in }) {
+            if let p = pending { evaluate(p, next: point, pauses: pauses, visit: visit) }
+            pending = point
+        }
+
+        mutating func finish(pauses: [Range<Double>] = [], visit: (RoutePoint) -> Void = { _ in }) {
+            if let p = pending { evaluate(p, next: nil, pauses: pauses, visit: visit) }
+            pending = nil
+        }
+
+        private mutating func evaluate(_ p: RidePoint, next: RidePoint?, pauses: [Range<Double>], visit: (RoutePoint) -> Void) {
+            guard usable(p), p.t > latestTime, !pauses.contains(where: { $0.contains(p.t) }) else {
+                if anchor != nil { segment += 1 }
+                anchor = nil
+                precedingAnchor = nil
+                return
+            }
+            latestTime = p.t
+
+            if let a = anchor, connected(a,p,pauses) {
+                let step = length(a,p), v = step / (p.t-a.t)
+                let uncertainty = max(a.accuracy ?? 0, p.accuracy ?? 0)
+                let speeds = [speed(a), speed(p)].compactMap { $0 }
+                let supported = speeds.count == 2 && speeds.allSatisfy { abs($0-v) <= max(1, v*0.25) }
+                let continuing = next.map { consistent(a,p,$0,pauses) } == true ||
+                    precedingAnchor.map { $0.t < a.t && consistent($0,a,p,pauses) } == true
+                let stationary = speeds.count == 2 && speeds.allSatisfy { $0 < 0.3 }
+                let dz = abs((p.alt ?? 0) - (a.alt ?? 0))
+                let vertical = a.alt != nil && p.alt != nil && uncertainty >= 20 &&
+                    [a.altAccuracy,p.altAccuracy].allSatisfy { $0.map { (0.1...15).contains($0) } == true } &&
+                    dz > (a.altAccuracy ?? 0) + (p.altAccuracy ?? 0) && dz > max(3, step*2) &&
+                    step <= uncertainty && speeds.allSatisfy { $0 < 0.3 }
+                if vertical {
+                    segment += 1
+                } else if stationary && step <= max(3,uncertainty) && !continuing {
+                    return
+                } else if let n = next, connected(p,n,pauses), !supported,
+                          step > max(3, uncertainty*0.5), length(a,n) < step/3,
+                          (v > 15 || uncertainty >= 20 || stationary) {
+                    // Ignore a single excursion and keep the last reliable anchor.
+                    return
+                } else if (v > 40 || (stationary && v > 3)) && !supported && !continuing {
+                    segment += 1
+                } else {
+                    guard step >= minimumSegmentMeters else { return }
+                    distance += step
+                }
+            } else if anchor != nil {
+                segment += 1
+            }
+            precedingAnchor = anchor
+            anchor = p
+            visit(RoutePoint(coordinate: CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon),
+                             timestampMs: timestampMilliseconds(from: p.t)!, distanceM: distance, segmentID: segment))
+        }
+    }
+
     @discardableResult
     static func scan(_ points: [RidePoint], pauses: [Range<Double>] = [],
                      visit: (RoutePoint) -> Void = { _ in }) -> Double {
-        var anchor: RidePoint?
-        var distance = 0.0
-        var segmentID = 0
-        for point in points {
-            guard let timestamp = timestampMilliseconds(from: point.t),
-                  point.lat.isFinite, (-90...90).contains(point.lat),
-                  point.lon.isFinite, (-180...180).contains(point.lon),
-                  let accuracy = point.accuracy, accuracy.isFinite,
-                  (0...maximumAcceptedAccuracyMeters).contains(accuracy),
-                  !pauses.contains(where: { $0.contains(point.t) }) else {
-                if anchor != nil { segmentID += 1 }
-                anchor = nil
-                continue
-            }
-            let location = CLLocation(latitude: point.lat, longitude: point.lon)
-            if let previous = anchor, let lastAccuracy = previous.accuracy {
-                let elapsed = point.t - previous.t
-                let crossesPause = pauses.contains { previous.t < $0.upperBound && point.t > $0.lowerBound }
-                let step = location.distance(from: CLLocation(latitude: previous.lat, longitude: previous.lon))
-                if !crossesPause && elapsed > 0 && elapsed <= maximumGapSeconds &&
-                    isPlausibleSegment(distanceMeters: step, elapsedSeconds: elapsed,
-                                       previousAccuracyMeters: lastAccuracy, currentAccuracyMeters: accuracy) {
-                    // Retain the anchor so successive sub-metre movements can accumulate.
-                    guard step >= minimumSegmentMeters else { continue }
-                    distance += step
-                } else {
-                    segmentID += 1
-                }
-            }
-            anchor = point
-            visit(RoutePoint(coordinate: location.coordinate, timestampMs: timestamp,
-                             distanceM: distance, segmentID: segmentID))
-        }
-        return distance
+        var metric = Accumulator()
+        for p in points { metric.append(p, pauses: pauses, visit: visit) }
+        metric.finish(pauses: pauses, visit: visit)
+        return metric.distance
     }
 
     static func distanceMeters(for points: [RidePoint]) -> Double { scan(points) }
@@ -365,7 +405,9 @@ struct RideElevationAnalysis: Equatable {
 
     private static func distance(at timestamp: Int64, on route: [RideRouteMetrics.RoutePoint]) -> (distanceM: Double, segmentID: Int)? {
         guard route.count >= 2 else { return nil }
-        for index in 1..<route.count {
+        let rightIndex = lowerBound(route, timestamp: timestamp) { $0.timestampMs }
+        // At a segment boundary the exact fix can belong to the pair on either side.
+        for index in [rightIndex, rightIndex + 1] where index > 0 && index < route.count {
             let left = route[index - 1]
             let right = route[index]
             let duration = right.timestampMs - left.timestampMs
@@ -379,8 +421,19 @@ struct RideElevationAnalysis: Equatable {
     }
 
     private static func nearestBarometer(to timestamp: Int64, in samples: [BarometerSample], maxDifferenceMs: Int64) -> BarometerSample? {
-        samples.min { abs($0.timestampMs - timestamp) < abs($1.timestampMs - timestamp) }
-            .flatMap { abs($0.timestampMs - timestamp) <= maxDifferenceMs ? $0 : nil }
+        let i = lowerBound(samples, timestamp: timestamp) { $0.timestampMs }
+        return [i-1,i].filter { samples.indices.contains($0) }.map { samples[$0] }
+            .min { abs($0.timestampMs-timestamp) < abs($1.timestampMs-timestamp) }
+            .flatMap { abs($0.timestampMs-timestamp) <= maxDifferenceMs ? $0 : nil }
+    }
+
+    private static func lowerBound<T>(_ values: [T], timestamp: Int64, time: (T) -> Int64) -> Int {
+        var low = 0, high = values.count
+        while low < high {
+            let mid = low + (high-low)/2
+            if time(values[mid]) < timestamp { low = mid+1 } else { high = mid }
+        }
+        return low
     }
 
     private static func median(_ values: [Double]) -> Double? {
