@@ -1,6 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
-import CoreLocation
+import MapKit
 
 struct RideArchiveView: View {
     @State private var rides: [Ride] = []
@@ -9,7 +9,7 @@ struct RideArchiveView: View {
     @State private var isImporterPresented = false
     @State private var shareURL: URL?
 
-    private let store = RideStore()
+    private let store = RideStore.shared
 
     var body: some View {
         NavigationStack {
@@ -187,15 +187,19 @@ private struct WatchCountRow: Identifiable {
 private struct RideDetailView: View {
     let ride: Ride
 
-    private var analysis: RideElevationAnalysis { RideElevationAnalysis(ride: ride) }
+    private let analysis: RideElevationAnalysis
 
     private var durationSeconds: Double {
         let end = ride.endedAt ?? ride.startedAt
         return max(0, end - ride.startedAt - (ride.pausedMs ?? 0) / 1_000)
     }
 
-    private var distanceMeters: Double {
-        RideRouteMetrics.distanceMeters(for: ride.points)
+    private let route: [RideRouteMetrics.RoutePoint]
+
+    init(ride: Ride) {
+        self.ride = ride
+        analysis = RideElevationAnalysis(ride: ride)
+        route = RideRouteMetrics.route(for: ride)
     }
 
     private var watchCounts: [WatchCountRow] {
@@ -212,8 +216,29 @@ private struct RideDetailView: View {
                 LabeledContent("Datum", value: Date(timeIntervalSince1970: ride.startedAt).formatted(date: .long, time: .shortened))
                 LabeledContent("Status", value: ride.status.capitalized)
                 LabeledContent("Dauer", value: durationText)
-                LabeledContent("GPS-Strecke", value: String(format: "%.2f km", distanceMeters / 1_000))
+                LabeledContent("GPS-Strecke", value: String(format: "%.2f km", (route.last?.distanceM ?? 0) / 1_000))
                 LabeledContent("GPS-Punkte", value: String(ride.points.count))
+            }
+            if !route.isEmpty {
+                Section("Strecke") {
+                    NavigationLink("Streckenkarte öffnen") {
+                        let segments = Dictionary(grouping: route, by: \.segmentID)
+                        Map {
+                            ForEach(segments.keys.sorted(), id: \.self) { id in
+                                if let points = segments[id], let first = points.first {
+                                    if points.count == 1 {
+                                        Marker("Messpunkt", coordinate: first.coordinate)
+                                    } else {
+                                        MapPolyline(coordinates: points.map(\.coordinate))
+                                            .stroke(.blue, lineWidth: 4)
+                                    }
+                                }
+                            }
+                        }
+                        .navigationTitle("Streckenkarte")
+                        .navigationBarTitleDisplayMode(.inline)
+                    }
+                }
             }
             Section("Höhenanalyse") {
                 LabeledContent("Referenz", value: analysis.reference.rawValue)
@@ -254,7 +279,8 @@ private struct RideDetailView: View {
     }
 
     private var durationText: String {
+        guard durationSeconds.isFinite, durationSeconds < Double(Int.max) else { return "–" }
         let total = Int(durationSeconds)
-        return String(format: "%02d:%02d:%02d", total / 3_600, (total % 3_600) / 60, total % 60)
+        return String(format: "%02ld:%02ld:%02ld", total / 3_600, (total % 3_600) / 60, total % 60)
     }
 }

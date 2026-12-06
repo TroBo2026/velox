@@ -26,10 +26,11 @@ final class RideRecorder: NSObject, ObservableObject {
 
     private let manager = CLLocationManager()
     private let store: RideStore
+    private var segmentStartedAt: Double = 0
     private var persistenceTask: Task<Void, Never>?
     private var barometerSubscription: AnyCancellable?
 
-    init(store: RideStore = RideStore()) {
+    init(store: RideStore = .shared) {
         self.store = store
         authorization = manager.authorizationStatus
         super.init()
@@ -59,7 +60,7 @@ final class RideRecorder: NSObject, ObservableObject {
     }
 
     func start() {
-        guard state == .idle || (state == .failed && currentRide == nil) else { return }
+        guard state == .idle || (state == .failed && persistenceError == nil) else { return }
         persistenceError = nil
         switch manager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
@@ -85,7 +86,7 @@ final class RideRecorder: NSObject, ObservableObject {
         barometer.stop()
         let now = Date().timeIntervalSince1970
         ride.status = "paused"
-        ride.pauseStarted = now
+        ride.beginPause(at: now)
         currentRide = ride
         state = .paused
         message = "Tour pausiert. GPS und Barometer sind gestoppt; beim Fortsetzen beginnt eine neue Barometersitzung."
@@ -95,10 +96,8 @@ final class RideRecorder: NSObject, ObservableObject {
     func resume() {
         guard state == .paused, var ride = currentRide else { return }
         let now = Date().timeIntervalSince1970
-        if let pauseStarted = ride.pauseStarted {
-            ride.pausedMs = (ride.pausedMs ?? 0) + max(0, (now - pauseStarted) * 1_000)
-        }
-        ride.pauseStarted = nil
+        segmentStartedAt = now
+        ride.finishPause(at: now)
         ride.status = "recording"
         currentRide = ride
         state = .recording
@@ -112,15 +111,13 @@ final class RideRecorder: NSObject, ObservableObject {
         guard state == .recording || state == .paused, var ride = currentRide else { return }
         manager.stopUpdatingLocation()
         barometer.stop()
-        if let pauseStarted = ride.pauseStarted {
-            ride.pausedMs = (ride.pausedMs ?? 0) + max(0, (Date().timeIntervalSince1970 - pauseStarted) * 1_000)
-        }
-        ride.pauseStarted = nil
-        ride.endedAt = Date().timeIntervalSince1970
+        let end = Date().timeIntervalSince1970
+        ride.finishPause(at: end)
+        ride.endedAt = end
         ride.status = "completed"
         currentRide = ride
         state = .idle
-        message = "Tour beendet und lokal gespeichert."
+        message = "Tour beendet. Wird gespeichert …"
         persist(ride)
     }
 
@@ -164,6 +161,7 @@ final class RideRecorder: NSObject, ObservableObject {
 
     private func beginNewRide() {
         let now = Date().timeIntervalSince1970
+        segmentStartedAt = now
         let ride = Ride(
             id: UUID().uuidString,
             name: nil,
@@ -187,7 +185,8 @@ final class RideRecorder: NSObject, ObservableObject {
     private func accept(_ location: CLLocation) {
         guard state == .recording, var ride = currentRide else { return }
         let now = Date()
-        guard location.horizontalAccuracy >= 0,
+        guard location.horizontalAccuracy.isFinite, location.horizontalAccuracy >= 0,
+              location.timestamp.timeIntervalSince1970 >= segmentStartedAt,
               abs(location.timestamp.timeIntervalSince(now)) <= 10,
               location.coordinate.latitude.isFinite,
               location.coordinate.longitude.isFinite,
@@ -200,7 +199,7 @@ final class RideRecorder: NSObject, ObservableObject {
         // distance filtering happen later in the shared MTB-aware metrics layer.
 
         let altitudeIsValid = location.verticalAccuracy >= 0 && location.altitude.isFinite
-        let point = RidePoint(
+        var point = RidePoint(
             lat: location.coordinate.latitude,
             lon: location.coordinate.longitude,
             t: location.timestamp.timeIntervalSince1970,
@@ -210,11 +209,13 @@ final class RideRecorder: NSObject, ObservableObject {
             pressureKPa: nil,
             accuracy: location.horizontalAccuracy
         )
+        if location.speed.isFinite, location.speed >= 0 { point.additionalFields["speed"] = .number(location.speed) }
+        if location.course.isFinite, location.course >= 0 { point.additionalFields["heading"] = .number(location.course) }
         ride.points.append(point)
         currentRide = ride
-        distanceMeters = RideRouteMetrics.distanceMeters(for: ride.points)
+        distanceMeters = RideRouteMetrics.scan(ride.points, pauses: ride.routePauses)
         lastAccuracyMeters = location.horizontalAccuracy
-        message = "Aufzeichnung aktiv · GPS ±\(Int(location.horizontalAccuracy.rounded())) m"
+        message = "Aufzeichnung aktiv · GPS ±\(String(format: "%.0f", location.horizontalAccuracy)) m"
         persist(ride)
     }
 
@@ -241,9 +242,12 @@ final class RideRecorder: NSObject, ObservableObject {
                 if inserting {
                     try await store.insert(ride)
                 } else {
-                    try await store.replace(ride)
+                    try await store.checkpoint(ride)
                 }
                 persistenceError = nil
+                if ride.status == "completed", state == .idle, currentRide?.id == ride.id {
+                    message = "Tour beendet und lokal gespeichert."
+                }
                 if startGPSAfterInsert, state == .recording, currentRide?.id == ride.id {
                     if barometer.isAvailable { barometer.start() }
                     manager.startUpdatingLocation()

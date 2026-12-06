@@ -16,11 +16,12 @@ struct RideAnalysisValidation {
         testElevationOutlierAndRawDataIntegrity()
         testCompatibilitySummarySeparatesSessionsAndOutliers()
         testSharedRouteDistanceDoesNotBridgeGPSGaps()
+        testShortManualPause()
         testMTBSlowTechnicalMovementIsAccumulated()
         testMTBFastDescentIsPreserved()
         testMTBAccuracyEnvelopeIsNotOverlyStrict()
         testCalibratorRejectsCrossSessionAndOutOfOrderSamples()
-        print("VELOX elevation, route-distance and calibration validation: 15 checks passed")
+        print("VELOX elevation, route-distance and calibration validation: 16 cases passed")
     }
 
     private static func testEmptyRide() {
@@ -316,6 +317,30 @@ struct RideAnalysisValidation {
         )
         let withInvalidFix = RideRouteMetrics.distanceMeters(for: points + [invalidAccuracy])
         expect(abs(withInvalidFix - distance) < 0.001, "invalid-accuracy fixes do not add distance")
+    }
+
+    private static func testShortManualPause() {
+        var ride = makeRide(gpsAltitudes: [], barometerAltitudes: [], offsetsInSeconds: [])
+        let t = ride.startedAt
+        ride.points = [
+            gpsPoint(time: t, altitude: 100, longitude: 13.0000),
+            gpsPoint(time: t + 2, altitude: 100, longitude: 13.0001),
+            gpsPoint(time: t + 6, altitude: 130, longitude: 13.0010),
+            gpsPoint(time: t + 8, altitude: 130, longitude: 13.0011)
+        ]
+        let continuous = RideRouteMetrics.distanceMeters(for: ride.points)
+        ride.beginPause(at: t + 3)
+        expect(RideRouteMetrics.route(for: ride).count == 2, "open pause excludes later fixes")
+        ride.finishPause(at: t + 5)
+        let route = RideRouteMetrics.route(for: ride)
+        expect(ride.pausedMs == 2_000 && ride.pauseStarted == nil, "two-second pause recorded once")
+        expect(route.map(\.segmentID) == [0, 0, 1, 1], "short pause separates map lines")
+        let counted = RideRouteMetrics.scan(ride.points, pauses: ride.routePauses)
+        expect(continuous > 70 && counted > 13 && counted < 15, "short pause displacement excluded")
+        expect(route.last?.distanceM == counted, "map and live distance match")
+        expect(RideElevationAnalysis(ride: ride).ascentM == 0, "height jump across pause excluded")
+        ride.finishPause(at: t + 8)
+        expect(ride.pausedMs == 2_000, "closing twice does not add pause time")
     }
 
     private static func testMTBSlowTechnicalMovementIsAccumulated() {

@@ -73,7 +73,7 @@ private struct DashboardView: View {
     @MainActor
     private func refreshArchive() async {
         do {
-            let rides = try await RideStore().loadAll()
+            let rides = try await RideStore.shared.loadAll()
             savedRideCount = rides.count
             archiveMessage = "Archiv lesbar · lokal auf diesem Gerät"
         } catch {
@@ -172,7 +172,7 @@ private struct RideControlCard: View {
                 } else {
                     Button("Tour starten", systemImage: "record.circle.fill") { recorder.start() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(recorder.state == .requestingPermission || recorder.state == .failed)
+                        .disabled(recorder.state == .requestingPermission || (recorder.state == .failed && recorder.persistenceError != nil))
                 }
             }
             .tint(VELOXStyle.accent)
@@ -210,7 +210,7 @@ private struct WatchStatusCard: View {
                 Text("Noch keine Herzfrequenz von einer VELOX Watch-App empfangen.")
                     .font(.caption).foregroundStyle(VELOXStyle.muted)
             }
-            Text("Die iPhone-Verbindungs- und Speicherbasis ist vorbereitet. Eine eigenständige watchOS-App und echte Kopplungstests fehlen noch.")
+            Text("Die iPhone-Verbindungs- und Speicherbasis ist vorbereitet. Die Begleit-App gehört zum Projekt. Der Kopplungstest auf echten Geräten steht aus.")
                 .font(.caption2).foregroundStyle(VELOXStyle.muted)
         }
         .veloxCard()
@@ -244,6 +244,7 @@ private struct ElevationStatusCard: View {
     @ObservedObject var recorder: RideRecorder
 
     var body: some View {
+        let analysis = recorder.elevationAnalysis
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("Barometer & Höhenanalyse", systemImage: "barometer").font(.headline)
@@ -265,21 +266,21 @@ private struct ElevationStatusCard: View {
                 .font(.caption).foregroundStyle(VELOXStyle.muted)
             Text("Relative Höhenänderung seit Start der Sensormessung – keine absolute Meereshöhe.")
                 .font(.caption2).foregroundStyle(VELOXStyle.muted)
-            MetricRow(title: "Aufstieg", value: String(format: "%.0f m", recorder.elevationAnalysis.ascentM), symbol: "arrow.up.right")
-            MetricRow(title: "Abstieg", value: String(format: "%.0f m", recorder.elevationAnalysis.descentM), symbol: "arrow.down.right")
-            Text("Referenz: \(recorder.elevationAnalysis.reference.rawValue)")
+            MetricRow(title: "Aufstieg", value: String(format: "%.0f m", analysis.ascentM), symbol: "arrow.up.right")
+            MetricRow(title: "Abstieg", value: String(format: "%.0f m", analysis.descentM), symbol: "arrow.down.right")
+            Text("Referenz: \(analysis.reference.rawValue)")
                 .font(.caption.weight(.semibold))
-            Text("\(recorder.elevationAnalysis.gpsAnchorCount) GPS-Referenzpaare · \(recorder.elevationAnalysis.rawBarometerCount) Roh-Barometerproben · \(recorder.elevationAnalysis.usableGPSAltitudeCount) geeignete GPS-Höhen")
+            Text("\(analysis.gpsAnchorCount) GPS-Referenzpaare · \(analysis.rawBarometerCount) Roh-Barometerproben · \(analysis.usableGPSAltitudeCount) geeignete GPS-Höhen")
                 .font(.caption2).foregroundStyle(VELOXStyle.muted)
-            if let offset = recorder.elevationAnalysis.calibrationOffsetM {
+            if let offset = analysis.calibrationOffsetM {
                 Text(String(format: "Median der kalibrierten Sitzungs-Offsets: %+.1f m", offset))
                     .font(.caption2).foregroundStyle(VELOXStyle.muted)
             }
-            if let spread = recorder.elevationAnalysis.calibrationSpreadM {
+            if let spread = analysis.calibrationSpreadM {
                 Text(String(format: "Größte Sitzungs-MAD der Referenzpaare: %.1f m", spread))
                     .font(.caption2).foregroundStyle(VELOXStyle.muted)
             }
-            ElevationProfileChart(points: recorder.elevationAnalysis.profile)
+            ElevationProfileChart(points: analysis.profile)
             Text("Barometer = Verlauf · GPS = Höhenbezug. Je Sensorsitzung sind mindestens drei zeitnahe echte GPS-Höhenreferenzen nötig. Rohdaten bleiben unverändert.")
                 .font(.caption2).foregroundStyle(VELOXStyle.muted)
         }
@@ -309,7 +310,7 @@ private struct ReadinessCard: View {
             ReadinessRow(title: "Core Motion", detail: "Echte Barometerproben mit Zeitstempel · Auswertung vorläufig")
             ReadinessRow(title: "Höhenanalyse", detail: "GPS-Referenzoffset per Median · Rohdaten bleiben erhalten · Gerätetest offen")
             ReadinessRow(title: "Lokales Tourenarchiv", detail: "Persistenz implementiert · Geräte- und Migrationstests offen")
-            ReadinessRow(title: "Apple Watch", detail: "iPhone-Transport und Datenmodell vorbereitet · Watch-App fehlt")
+            ReadinessRow(title: "Apple Watch", detail: "Begleit-App mit HealthKit und WatchConnectivity · Kopplungstest auf Geräten offen")
         }
         .veloxCard()
     }

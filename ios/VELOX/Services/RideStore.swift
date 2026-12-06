@@ -8,6 +8,8 @@ import Foundation
 /// - A corrupt archive is reported, never silently reset.
 /// - Writes use Data.write(.atomic) to avoid partially written JSON.
 actor RideStore {
+    static let shared = RideStore()
+
     enum StoreError: LocalizedError {
         case duplicateID(String)
         case rideNotFound(String)
@@ -115,6 +117,23 @@ actor RideStore {
         guard let index = rides.firstIndex(where: { $0.id == ride.id }) else {
             throw StoreError.rideNotFound(ride.id)
         }
+        rides[index] = ride
+        try persist(rides)
+    }
+
+    /// A recorder snapshot may predate Watch samples that have already reached disk.
+    func checkpoint(_ snapshot: Ride) throws {
+        var rides = try loadAll()
+        guard let index = rides.firstIndex(where: { $0.id == snapshot.id }) else {
+            throw StoreError.rideNotFound(snapshot.id)
+        }
+        var ride = snapshot
+        let known = Set((ride.watchSamples ?? []).map(\.id))
+        let pending = (rides[index].watchSamples ?? []).filter { !known.contains($0.id) }
+        if !pending.isEmpty {
+            ride.watchSamples = ((ride.watchSamples ?? []) + pending).sorted { $0.timestampMs < $1.timestampMs }
+        }
+        try RideBackupCodec.validate(ride, index: index)
         rides[index] = ride
         try persist(rides)
     }

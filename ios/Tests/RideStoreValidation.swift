@@ -33,6 +33,18 @@ struct RideStoreValidation {
         let afterReplace = try await store.loadAll()
         expect(afterReplace.first?.name == "updated ride", "replace updates exact existing ride")
 
+        let watch = WatchSensorSample(payload: [
+            "schemaVersion": 1, "id": "sample-1", "rideID": original.id, "kind": "heartRateBPM",
+            "source": "healthKit", "timestampMs": Int64(original.startedAt * 1_000), "value": 93
+        ])!
+        try await store.appendWatchSample(watch)
+        try await store.checkpoint(edited)
+        let checkpoint = try await store.loadAll()
+        expect(checkpoint.first?.watchSamples == [watch], "stale GPS snapshot retains saved Watch sample")
+        try await store.checkpoint(checkpoint[0])
+        let repeated = try await store.loadAll()
+        expect(repeated.first?.watchSamples == [watch], "repeated checkpoint retains the sample exactly once")
+
         let missingRide = makeRide(id: "does-not-exist", startedAt: 1_795_200_000)
         var missingReplacementRejected = false
         do {
@@ -86,7 +98,7 @@ struct RideStoreValidation {
         let preservedCorruptData = try Data(contentsOf: corruptURL)
         expect(preservedCorruptData == corruptData, "corrupt archive bytes remain untouched")
 
-        print("VELOX local ride store validation: 16/16 checks passed")
+        print("VELOX local ride store validation: all checks passed")
     }
 
     private static func makeRide(id: String, startedAt: Double) -> Ride {

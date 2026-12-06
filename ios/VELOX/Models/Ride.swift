@@ -79,6 +79,51 @@ private enum DynamicCodingKey: CodingKey {
     var intValue: Int? { if case .int(let value) = self { return value }; return nil }
 }
 
+extension Ride {
+    private var pauseRecords: [JSONValue] {
+        guard case let .array(records)? = additionalFields["pauseIntervals"] else { return [] }
+        return records
+    }
+
+    /// JSON-v1 stores pause boundaries in Unix milliseconds, including inside native backups.
+    var routePauses: [Range<Double>] {
+        pauseRecords.compactMap { record in
+            guard case let .object(fields) = record,
+                  case let .number(start)? = fields["startedAt"], start.isFinite else { return nil }
+            let end: Double
+            switch fields["endedAt"] {
+            case let .number(value)?: end = value
+            case .null?, nil: end = .infinity
+            default: return nil
+            }
+            guard end > start else { return nil }
+            return (start / 1_000)..<(end / 1_000)
+        }
+    }
+
+    mutating func beginPause(at seconds: Double) {
+        pauseStarted = seconds
+        var records = pauseRecords
+        records.append(.object(["startedAt": .number(seconds * 1_000), "endedAt": .null]))
+        additionalFields["pauseIntervals"] = .array(records)
+    }
+
+    mutating func finishPause(at seconds: Double) {
+        guard let start = pauseStarted else { return }
+        let end = max(seconds, start)
+        pausedMs = (pausedMs ?? 0) + (end - start) * 1_000
+        var records = pauseRecords
+        if case var .object(last)? = records.last, last["endedAt"] == .null {
+            last["endedAt"] = .number(end * 1_000)
+            records[records.count - 1] = .object(last)
+        } else {
+            records.append(.object(["startedAt": .number(start * 1_000), "endedAt": .number(end * 1_000)]))
+        }
+        additionalFields["pauseIntervals"] = .array(records)
+        pauseStarted = nil
+    }
+}
+
 /// JSON value tree used to preserve fields unknown to this version of VELOX.
 enum JSONValue: Codable, Equatable {
     case null

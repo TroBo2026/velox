@@ -47,64 +47,73 @@ enum RideRouteMetrics {
         return distanceMeters <= allowedDistance
     }
 
-    static func distanceMeters(for points: [RidePoint]) -> Double {
-        var total = 0.0
-        var previous: RidePoint?
-
-        for point in points {
-            guard point.t.isFinite,
-                  point.t > 0,
-                  point.lat.isFinite, (-90.0...90.0).contains(point.lat),
-                  point.lon.isFinite, (-180.0...180.0).contains(point.lon),
-                  let accuracy = point.accuracy,
-                  accuracy.isFinite, accuracy >= 0,
-                  accuracy <= maximumAcceptedAccuracyMeters else {
-                previous = nil
-                continue
-            }
-
-            guard let prior = previous, let priorAccuracy = prior.accuracy else {
-                previous = point
-                continue
-            }
-
-            let elapsed = point.t - prior.t
-            guard elapsed.isFinite, elapsed > 0 else {
-                previous = point
-                continue
-            }
-            guard elapsed <= maximumGapSeconds else {
-                previous = point
-                continue
-            }
-
-            let first = CLLocation(latitude: prior.lat, longitude: prior.lon)
-            let second = CLLocation(latitude: point.lat, longitude: point.lon)
-            let segment = second.distance(from: first)
-            guard segment.isFinite else {
-                previous = nil
-                continue
-            }
-            guard isPlausibleSegment(
-                distanceMeters: segment,
-                elapsedSeconds: elapsed,
-                previousAccuracyMeters: priorAccuracy,
-                currentAccuracyMeters: accuracy
-            ) else {
-                previous = point
-                continue
-            }
-
-            if segment >= minimumSegmentMeters {
-                total += segment
-                previous = point
-            }
-            // Sub-metre jitter is ignored without moving the anchor, allowing
-            // consecutive small movements to accumulate on slow technical climbs.
-        }
-
-        return total.isFinite ? total : 0
+    struct RoutePoint {
+        let coordinate: CLLocationCoordinate2D
+        let timestampMs: Int64
+        let distanceM: Double
+        let segmentID: Int
     }
+
+    /// Converts Unix seconds to positive Int64 milliseconds without trapping on
+    /// malformed or extreme imported timestamps.
+    static func timestampMilliseconds(from seconds: Double) -> Int64? {
+        guard seconds.isFinite else { return nil }
+        let milliseconds = (seconds * 1_000).rounded()
+        // Double(Int64.max) rounds to 2^63, the first value outside Int64.
+        guard milliseconds.isFinite,
+              milliseconds > 0,
+              milliseconds < Double(Int64.max) else { return nil }
+        return Int64(milliseconds)
+    }
+
+    /// One pass for the distance counter, the map and elevation sampling.
+    @discardableResult
+    static func scan(_ points: [RidePoint], pauses: [Range<Double>] = [],
+                     visit: (RoutePoint) -> Void = { _ in }) -> Double {
+        var anchor: RidePoint?
+        var distance = 0.0
+        var segmentID = 0
+        for point in points {
+            guard let timestamp = timestampMilliseconds(from: point.t),
+                  point.lat.isFinite, (-90...90).contains(point.lat),
+                  point.lon.isFinite, (-180...180).contains(point.lon),
+                  let accuracy = point.accuracy, accuracy.isFinite,
+                  (0...maximumAcceptedAccuracyMeters).contains(accuracy),
+                  !pauses.contains(where: { $0.contains(point.t) }) else {
+                if anchor != nil { segmentID += 1 }
+                anchor = nil
+                continue
+            }
+            let location = CLLocation(latitude: point.lat, longitude: point.lon)
+            if let previous = anchor, let lastAccuracy = previous.accuracy {
+                let elapsed = point.t - previous.t
+                let crossesPause = pauses.contains { previous.t < $0.upperBound && point.t > $0.lowerBound }
+                let step = location.distance(from: CLLocation(latitude: previous.lat, longitude: previous.lon))
+                if !crossesPause && elapsed > 0 && elapsed <= maximumGapSeconds &&
+                    isPlausibleSegment(distanceMeters: step, elapsedSeconds: elapsed,
+                                       previousAccuracyMeters: lastAccuracy, currentAccuracyMeters: accuracy) {
+                    // Retain the anchor so successive sub-metre movements can accumulate.
+                    guard step >= minimumSegmentMeters else { continue }
+                    distance += step
+                } else {
+                    segmentID += 1
+                }
+            }
+            anchor = point
+            visit(RoutePoint(coordinate: location.coordinate, timestampMs: timestamp,
+                             distanceM: distance, segmentID: segmentID))
+        }
+        return distance
+    }
+
+    static func distanceMeters(for points: [RidePoint]) -> Double { scan(points) }
+
+    static func route(for ride: Ride) -> [RoutePoint] {
+        var result: [RoutePoint] = []
+        scan(ride.points, pauses: ride.routePauses) { result.append($0) }
+        return result
+    }
+
 }
 struct RideElevationAnalysis: Equatable {
     enum Reference: String, Equatable {
@@ -151,7 +160,7 @@ struct RideElevationAnalysis: Equatable {
 
         let gps = ride.points
             .filter {
-                guard Self.timestampMilliseconds(from: $0.t) != nil,
+                guard RideRouteMetrics.timestampMilliseconds(from: $0.t) != nil,
                       $0.lat.isFinite, (-90.0...90.0).contains($0.lat),
                       $0.lon.isFinite, (-180.0...180.0).contains($0.lon) else {
                     return false
@@ -183,7 +192,7 @@ struct RideElevationAnalysis: Equatable {
         for (sessionKey, sessionSamples) in barometerSessions {
             var usedBarometerTimestamps = Set<Int64>()
             let offsets: [Double] = trustedGPS.compactMap { point in
-                guard let timestamp = Self.timestampMilliseconds(from: point.t),
+                guard let timestamp = RideRouteMetrics.timestampMilliseconds(from: point.t),
                       let sample = Self.nearestBarometer(
                     to: timestamp,
                     in: sessionSamples,
@@ -228,7 +237,7 @@ struct RideElevationAnalysis: Equatable {
 
         // Keep invalid observations in the route input so they explicitly break continuity.
         // The calibration set above remains filtered to trusted GPS fixes.
-        let route = Self.makeRoute(ride.points)
+        let route = RideRouteMetrics.route(for: ride)
         var plotted: [RideElevationProfilePoint] = []
         var profileSegmentIDs: [String: Int] = [:]
 
@@ -265,7 +274,7 @@ struct RideElevationAnalysis: Equatable {
             // Explicit GPS-only fallback; never label this as barometer fusion.
             for point in trustedGPS {
                 guard let altitude = point.alt,
-                      let timestamp = Self.timestampMilliseconds(from: point.t),
+                      let timestamp = RideRouteMetrics.timestampMilliseconds(from: point.t),
                       let position = Self.distance(at: timestamp, on: route) else { continue }
                 plotted.append(RideElevationProfilePoint(
                     id: plotted.count,
@@ -354,98 +363,7 @@ struct RideElevationAnalysis: Equatable {
         usableGPSAltitudeCount = 0
     }
 
-    private struct RoutePoint {
-        let timestampMs: Int64
-        let distanceM: Double
-        let segmentID: Int
-    }
-
-    /// Converts Unix seconds to positive Int64 milliseconds without trapping on
-    /// malformed or extreme imported timestamps.
-    private static func timestampMilliseconds(from seconds: Double) -> Int64? {
-        guard seconds.isFinite else { return nil }
-        let milliseconds = (seconds * 1_000).rounded()
-        // Double(Int64.max) rounds to 2^63, the first value outside Int64.
-        guard milliseconds.isFinite,
-              milliseconds > 0,
-              milliseconds < Double(Int64.max) else { return nil }
-        return Int64(milliseconds)
-    }
-
-    private static func makeRoute(_ points: [RidePoint]) -> [RoutePoint] {
-        // Preserve observation order so malformed timestamps also break continuity,
-        // exactly as they do in the shared live/archive distance calculation.
-        let ordered = points
-        var result: [RoutePoint] = []
-        var distance = 0.0
-        var segmentID = 0
-        var previous: RidePoint?
-
-        for point in ordered {
-            guard let timestamp = Self.timestampMilliseconds(from: point.t),
-                  point.lat.isFinite, (-90.0...90.0).contains(point.lat),
-                  point.lon.isFinite, (-180.0...180.0).contains(point.lon),
-                  let accuracy = point.accuracy,
-                  accuracy.isFinite, accuracy >= 0, accuracy <= RideRouteMetrics.maximumAcceptedAccuracyMeters else {
-                if previous != nil { segmentID += 1 }
-                previous = nil
-                continue
-            }
-
-            guard let previousPoint = previous,
-                  let previousTimestamp = Self.timestampMilliseconds(from: previousPoint.t) else {
-                result.append(RoutePoint(timestampMs: timestamp, distanceM: distance, segmentID: segmentID))
-                previous = point
-                continue
-            }
-
-            let elapsedMs = timestamp - previousTimestamp
-            guard elapsedMs > 0 else {
-                segmentID += 1
-                result.append(RoutePoint(timestampMs: timestamp, distanceM: distance, segmentID: segmentID))
-                previous = point
-                continue
-            }
-
-            guard elapsedMs <= Int64(RideRouteMetrics.maximumGapSeconds * 1_000) else {
-                segmentID += 1
-                result.append(RoutePoint(timestampMs: timestamp, distanceM: distance, segmentID: segmentID))
-                previous = point
-                continue
-            }
-
-            let first = CLLocation(latitude: previousPoint.lat, longitude: previousPoint.lon)
-            let second = CLLocation(latitude: point.lat, longitude: point.lon)
-            let segment = second.distance(from: first)
-            guard segment.isFinite else {
-                segmentID += 1
-                previous = nil
-                continue
-            }
-            guard RideRouteMetrics.isPlausibleSegment(
-                distanceMeters: segment,
-                elapsedSeconds: Double(elapsedMs) / 1_000,
-                previousAccuracyMeters: previousPoint.accuracy ?? .infinity,
-                currentAccuracyMeters: accuracy
-            ) else {
-                segmentID += 1
-                result.append(RoutePoint(timestampMs: timestamp, distanceM: distance, segmentID: segmentID))
-                previous = point
-                continue
-            }
-            guard segment >= RideRouteMetrics.minimumSegmentMeters else {
-                // Match live/archive distance: ignore sub-metre jitter without moving the anchor, so slow MTB movement can accumulate.
-                continue
-            }
-
-            distance += segment
-            result.append(RoutePoint(timestampMs: timestamp, distanceM: distance, segmentID: segmentID))
-            previous = point
-        }
-        return result
-    }
-
-    private static func distance(at timestamp: Int64, on route: [RoutePoint]) -> (distanceM: Double, segmentID: Int)? {
+    private static func distance(at timestamp: Int64, on route: [RideRouteMetrics.RoutePoint]) -> (distanceM: Double, segmentID: Int)? {
         guard route.count >= 2 else { return nil }
         for index in 1..<route.count {
             let left = route[index - 1]
