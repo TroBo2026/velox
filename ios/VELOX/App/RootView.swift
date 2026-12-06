@@ -29,12 +29,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { recorder.flush() }
         }
-        .onReceive(watch.$latestSample.compactMap { $0 }) { sample in
-            recorder.acceptWatchSample(sample)
-        }
-        .onReceive(watch.$latestCommand.compactMap { $0 }) { command in
-            recorder.handleWatchCommand(command)
-        }
+
     }
 }
 

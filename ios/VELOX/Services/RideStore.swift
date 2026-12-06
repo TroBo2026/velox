@@ -35,12 +35,14 @@ actor RideStore {
     private struct Archive: Codable {
         let formatVersion: Int
         var rides: [Ride]
+        var importedIDs: Set<String>?
     }
 
     private let fileURL: URL
     private let fileManager: FileManager
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
+    private var importedIDs = Set<String>()
     private let currentFormatVersion = 1
 
     init(
@@ -127,6 +129,7 @@ actor RideStore {
         guard Set(archive.rides.map(\.id)).count == archive.rides.count else {
             throw StoreError.invalidArchive
         }
+        importedIDs = archive.importedIDs ?? []
         return try archive.rides.map(withWatch).sorted { $0.startedAt > $1.startedAt }
     }
 
@@ -239,7 +242,7 @@ actor RideStore {
         let existing = try archived()
         // Previous native recorders assigned UUIDs. Web ride IDs normally use "ride-".
         guard let old = existing.first(where: {
-            UUID(uuidString: $0.id) != nil && $0.importedFromId == nil && $0.endedAt == nil &&
+            UUID(uuidString: $0.id) != nil && !importedIDs.contains($0.id) && $0.importedFromId == nil && $0.endedAt == nil &&
             ["recording","paused"].contains($0.status)
         }) else { return nil }
         try RideBackupCodec.validate(old, index: 0)
@@ -289,6 +292,7 @@ actor RideStore {
             existingIDs: Set(existing.map(\.id) + [activeID].compactMap { $0 })
         )
         guard !result.rides.isEmpty else { return result }
+        importedIDs.formUnion(result.rides.map(\.id))
         try persist(existing + result.rides)
         return result
     }
@@ -296,8 +300,9 @@ actor RideStore {
     /// Inserts a new ride. Duplicate IDs are rejected, never overwritten.
     func insert(_ ride: Ride) throws {
         try RideBackupCodec.validate(ride, index: 0)
+        let activeID = try recoverableDraft()?.ride.id
         var rides = try archived()
-        guard try recoverableDraft()?.ride.id != ride.id, !rides.contains(where: { $0.id == ride.id }) else {
+        guard activeID != ride.id, !rides.contains(where: { $0.id == ride.id }) else {
             throw StoreError.duplicateID(ride.id)
         }
         rides.append(ride)
@@ -376,7 +381,8 @@ actor RideStore {
             withIntermediateDirectories: true,
             attributes: nil
         )
-        let archive = try Archive(formatVersion: currentFormatVersion, rides: rides.map(withWatch))
+        let archive = try Archive(formatVersion: currentFormatVersion, rides: rides.map(withWatch),
+                                  importedIDs: importedIDs.intersection(rides.map(\.id)))
         let data = try encoder.encode(archive)
         try data.write(to: fileURL, options: .atomic)
         watchBounds.removeAll()

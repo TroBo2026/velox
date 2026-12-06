@@ -2,8 +2,14 @@ import SwiftUI
 
 @main
 struct VELOXApp: App {
-    @StateObject private var recorder = RideRecorder()
-    @StateObject private var watch = WatchConnectivityService()
+    @StateObject private var watch: WatchConnectivityService
+    private let recorder: RideRecorder
+
+    @MainActor init() {
+        let recorder = RideRecorder()
+        self.recorder = recorder
+        _watch = StateObject(wrappedValue: WatchConnectivityService(recorder: recorder))
+    }
 
     var body: some Scene {
         WindowGroup {

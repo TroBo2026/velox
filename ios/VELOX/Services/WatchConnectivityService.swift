@@ -27,7 +27,10 @@ final class WatchConnectivityService: NSObject, ObservableObject {
     private var handledCommandIDs = Set<String>()
     private let session: WCSession? = WCSession.isSupported() ? WCSession.default : nil
 
-    override init() {
+    private let recorder: RideRecorder
+
+    init(recorder: RideRecorder) {
+        self.recorder = recorder
         super.init()
         guard let session else {
             statusMessage = "WatchConnectivity wird auf diesem Gerät nicht unterstützt."
@@ -84,12 +87,14 @@ final class WatchConnectivityService: NSObject, ObservableObject {
                 handledCommandIDs.insert(command.id)
             }
             DispatchQueue.main.async {
+                self.recorder.handleWatchCommand(command)
                 self.latestCommand = command
             }
             return
         }
         guard let sample = WatchSensorSample(payload: payload) else { return }
         DispatchQueue.main.async {
+            self.recorder.acceptWatchSample(sample)
             self.latestSample = sample
             self.latestSamples[sample.kind] = sample
         }

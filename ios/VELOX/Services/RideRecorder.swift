@@ -207,7 +207,7 @@ final class RideRecorder: NSObject, ObservableObject {
     }
 
     private func accept(_ location: CLLocation) {
-        guard state == .recording, location.horizontalAccuracy.isFinite, location.horizontalAccuracy >= 0,
+        guard state == .recording, location.horizontalAccuracy.isFinite,
               location.timestamp.timeIntervalSince1970 >= segmentStartedAt,
               location.timestamp.timeIntervalSinceNow <= 10,
               CLLocationCoordinate2DIsValid(location.coordinate) else { return }
@@ -216,13 +216,16 @@ final class RideRecorder: NSObject, ObservableObject {
                           t: location.timestamp.timeIntervalSince1970, alt: hasAltitude ? location.altitude : nil,
                           altAccuracy: hasAltitude ? location.verticalAccuracy : nil, altSource: hasAltitude ? "coreLocation" : nil,
                           pressureKPa: nil, accuracy: location.horizontalAccuracy)
+        // Preserve unavailable altitude reports separately from usable heights.
+        if !hasAltitude, location.altitude.isFinite { p.additionalFields["reportedAltitude"] = .number(location.altitude) }
+        if !hasAltitude, location.verticalAccuracy.isFinite { p.additionalFields["reportedVerticalAccuracy"] = .number(location.verticalAccuracy) }
         if location.speed.isFinite, location.speed >= 0 { p.additionalFields["speed"] = .number(location.speed) }
         if location.speedAccuracy.isFinite, location.speedAccuracy >= 0 { p.additionalFields["speedAccuracy"] = .number(location.speedAccuracy) }
         if location.course.isFinite, location.course >= 0 { p.additionalFields["heading"] = .number(location.course) }
         currentRide?.points.append(p)
         metric.append(p, pauses: pauses)
         distanceMeters = metric.distance
-        lastAccuracyMeters = location.horizontalAccuracy
+        lastAccuracyMeters = location.horizontalAccuracy >= 0 ? location.horizontalAccuracy : nil
         changed()
     }
 
@@ -309,7 +312,8 @@ final class RideRecorder: NSObject, ObservableObject {
     }
 }
 
-extension RideRecorder: CLLocationManagerDelegate {
+// This manager is created on the main actor. Core Location delivers callbacks on its creating run loop.
+extension RideRecorder: @preconcurrency CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorization = manager.authorizationStatus
         if state == .recording && ![.authorizedWhenInUse,.authorizedAlways].contains(authorization) { pause() }

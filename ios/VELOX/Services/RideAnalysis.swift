@@ -422,9 +422,17 @@ struct RideElevationAnalysis: Equatable {
 
     private static func nearestBarometer(to timestamp: Int64, in samples: [BarometerSample], maxDifferenceMs: Int64) -> BarometerSample? {
         let i = lowerBound(samples, timestamp: timestamp) { $0.timestampMs }
-        return [i-1,i].filter { samples.indices.contains($0) }.map { samples[$0] }
-            .min { abs($0.timestampMs-timestamp) < abs($1.timestampMs-timestamp) }
-            .flatMap { abs($0.timestampMs-timestamp) <= maxDifferenceMs ? $0 : nil }
+        var nearest: BarometerSample?
+        var best = maxDifferenceMs
+        for index in [i-1, i] where samples.indices.contains(index) {
+            let candidate = samples[index]
+            let delta = abs(candidate.timestampMs - timestamp)
+            if delta <= best && (nearest == nil || delta < best) {
+                best = delta
+                nearest = candidate
+            }
+        }
+        return nearest
     }
 
     private static func lowerBound<T>(_ values: [T], timestamp: Int64, time: (T) -> Int64) -> Int {

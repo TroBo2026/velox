@@ -93,7 +93,9 @@ struct RideStoreValidation {
         part.points = original.points
         var liveWatch = watch
         liveWatch.rideID = live.id
-        part.watchSamples = [liveWatch]
+        try await store.appendWatchSample(liveWatch)
+        try await store.appendWatchSample(liveWatch)
+        part.watchSamples = []
         try await store.savePage(.init(savedAt: live.startedAt + 2, ride: part))
         let archiveDuring = try Data(contentsOf: archiveURL)
         expect(archiveDuring == archiveBefore, "recording pages never rewrite the archive")
@@ -118,6 +120,27 @@ struct RideStoreValidation {
         let completed = afterCrash.filter { $0.id == live.id }
         expect(completed.count == 1 && completed[0].pausedMs == 10_000, "finalization is replayable")
         expect(completed[0].watchSamples == [liveWatch] && completed[0].points == original.points, "no lost or doubled observations")
+        let late = WatchSensorSample(payload: [
+            "schemaVersion": 1, "id": "late-2", "rideID": live.id, "kind": "heartRateBPM",
+            "source": "healthKit", "timestampMs": Int64(live.startedAt*1_000), "value": 90
+        ])!
+        try await secondRestart.appendWatchSample(late)
+        try await secondRestart.appendWatchSample(late)
+        let lateArchive = try await RideStore(fileURL: archiveURL).loadAll()
+        expect(lateArchive.first { $0.id == live.id }?.watchSamples?.count == 2, "late delivery after finalization survives cold open once")
+
+        let legacyStore = RideStore(fileURL: directory.appendingPathComponent("Legacy.json"))
+        var legacy = live
+        legacy.id = UUID().uuidString
+        legacy.points = original.points
+        let external = try RideBackupCodec.exportBackup(rides: [legacy])
+        _ = try await legacyStore.importBackup(from: external)
+        let importedDraft = try await legacyStore.restoreRecording()
+        expect(importedDraft == nil, "unfinished imported UUID is not treated as a native recording")
+        legacy.id = UUID().uuidString
+        try await legacyStore.insert(legacy)
+        let legacyDraft = try await legacyStore.restoreRecording()
+        expect(legacyDraft?.interruptedRide().points == legacy.points, "old native recording can be recovered")
         let corruptURL = directory.appendingPathComponent("Corrupt-v1.json")
         let corruptData = Data("{not valid json".utf8)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
