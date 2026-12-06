@@ -93,8 +93,8 @@ struct RideStoreValidation {
         part.points = original.points
         var liveWatch = watch
         liveWatch.rideID = live.id
-        try await store.appendWatchSample(liveWatch)
-        try await store.appendWatchSample(liveWatch)
+        try await store.appendWatchSample(liveWatch, now: Date(timeIntervalSince1970: live.startedAt + 2))
+        try await store.appendWatchSample(liveWatch, now: Date(timeIntervalSince1970: live.startedAt + 2))
         part.watchSamples = []
         try await store.savePage(.init(savedAt: live.startedAt + 2, ride: part))
         let archiveDuring = try Data(contentsOf: archiveURL)

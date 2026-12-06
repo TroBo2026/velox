@@ -15,6 +15,7 @@ actor RideStore {
         case rideNotFound(String)
         case unsupportedVersion(Int)
         case activeRecording
+        case invalidJournal(String)
         case invalidArchive
 
         var errorDescription: String? {
@@ -26,6 +27,7 @@ actor RideStore {
             case .unsupportedVersion(let version):
                 return "Das Archivformat Version \(version) wird nicht unterstützt."
             case .activeRecording: return "Bitte die laufende Tour zuerst beenden."
+            case .invalidJournal(let reason): return "Aufzeichnungsjournal: " + reason
             case .invalidArchive:
                 return "Das Tourenarchiv ist ungültig. Die vorhandene Datei wurde nicht verändert."
             }
@@ -175,9 +177,11 @@ actor RideStore {
         var savedAt = 0.0
         var points: [RidePoint] = [], barometer: [BarometerSample] = [], watch: [WatchSensorSample] = []
         for (index,url) in files.enumerated() {
-            guard url == pageURL(index) else { throw StoreError.invalidArchive }
+            guard url.lastPathComponent == pageURL(index).lastPathComponent else {
+                throw StoreError.invalidJournal("Eine gespeicherte Blocknummer fehlt.")
+            }
             let page = try decoder.decode(DraftPage.self, from: Data(contentsOf: url))
-            guard assembled == nil || assembled?.id == page.ride.id else { throw StoreError.invalidArchive }
+            guard assembled == nil || assembled?.id == page.ride.id else { throw StoreError.invalidJournal("Block gehört zu einer anderen Tour.") }
             points.append(contentsOf: page.ride.points)
             barometer.append(contentsOf: page.ride.barometerSamples ?? [])
             watch.append(contentsOf: page.ride.watchSamples ?? [])
@@ -196,7 +200,7 @@ actor RideStore {
     }
 
     func beginDraft(_ ride: Ride) throws {
-        guard try recoverableDraft() == nil else { throw StoreError.invalidArchive }
+        guard try recoverableDraft() == nil else { throw StoreError.activeRecording }
         guard try !archived().contains(where: { $0.id == ride.id }) else { throw StoreError.duplicateID(ride.id) }
         try fileManager.createDirectory(at: draftDirectory, withIntermediateDirectories: true)
         draftID = ride.id
@@ -205,10 +209,10 @@ actor RideStore {
     }
 
     func appendPage(_ page: DraftPage) throws {
-        guard draftID == page.ride.id, page.savedAt.isFinite else { throw StoreError.invalidArchive }
+        guard draftID == page.ride.id, page.savedAt.isFinite else { throw StoreError.invalidJournal("Tour oder Sicherungszeit ungültig.") }
         try RideBackupCodec.validate(page.ride, index: 0)
         let url = pageURL(nextPage)
-        guard !fileManager.fileExists(atPath: url.path) else { throw StoreError.invalidArchive }
+        guard !fileManager.fileExists(atPath: url.path) else { throw StoreError.invalidJournal("Blocknummer bereits gespeichert.") }
         try encoder.encode(page).write(to: url, options: .atomic)
         watchBounds[page.ride.id] = try bounds(for: page.ride)
         nextPage += 1
@@ -226,7 +230,7 @@ actor RideStore {
             // Interrupted conversion of a legacy active recording. The first page
             // was committed in full before removing the old copy.
             guard old.startedAt == page.ride.startedAt, page.ride.points.starts(with: old.points),
-                  ["recording","paused"].contains(old.status) else { throw StoreError.invalidArchive }
+                  ["recording","paused"].contains(old.status) else { throw StoreError.invalidJournal("Abweichende Archivkopie gefunden.") }
             existing.removeAll { $0.id == old.id }
             try persist(existing)
         }
@@ -261,7 +265,7 @@ actor RideStore {
     }
 
     func finishDraft() throws {
-        guard let page = try readDraft(), page.ride.status == "completed" else { throw StoreError.invalidArchive }
+        guard let page = try readDraft(), page.ride.status == "completed" else { throw StoreError.invalidJournal("Abschlussblock fehlt.") }
         var rides = try archived()
         if !rides.contains(where: { $0.id == page.ride.id }) {
             rides.append(page.ride)
@@ -339,7 +343,7 @@ actor RideStore {
 
     /// Appends a validated Watch sample to the exact ride. Duplicate sample IDs are ignored.
     /// Delayed Watch deliveries can therefore be attached after a ride has ended.
-    func appendWatchSample(_ sample: WatchSensorSample) throws {
+    func appendWatchSample(_ sample: WatchSensorSample, now: Date = Date()) throws {
         guard sample.isValidObservation() else { throw StoreError.invalidArchive }
         if watchBounds[sample.rideID] == nil {
             let target: Ride?
@@ -349,8 +353,10 @@ actor RideStore {
             watchBounds[sample.rideID] = try bounds(for: target)
         }
         let time = Double(sample.timestampMs)
-        guard watchBounds[sample.rideID]?.contains(time) == true,
-              time <= (Date().timeIntervalSince1970+10)*1_000 else { throw StoreError.invalidArchive }
+        guard let window = watchBounds[sample.rideID], window.contains(time),
+              window.upperBound.isFinite || time <= (now.timeIntervalSince1970+10)*1_000 else {
+            throw StoreError.invalidJournal("Watch-Messzeit außerhalb der Tour.")
+        }
         guard try pendingWatch()[sample.rideID]?[sample.id] == nil else { return }
         try fileManager.createDirectory(at: watchDirectory, withIntermediateDirectories: true)
         let url = watchDirectory.appendingPathComponent(UUID().uuidString + ".json")
