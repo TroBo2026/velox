@@ -73,3 +73,17 @@ test("fused intervals agree in Analytics, Explorer and both Wrapped reports",asy
   near(summary.distanceM,20);near(model.net.rides[0].total,summary.distanceM);
   assert.equal(summary.movingSeconds,4);
 });
+
+test("web-2.3 excludes the same excursion from Explorer, Analytics and both Wrapped periods",async()=>{
+  const r=ride("excursion",date(2025,5,4),0,7);
+  [0,5,10,35,10,15,20].forEach((x,i)=>{
+    r.points[i].lon=x*scale;
+    r.points[i].t=r.startedAt+i*1000;
+    r.points[i].speed=[5,5,2,2,2,5,5][i];
+  });
+  r.endedAt=r.points.at(-1).t;
+  const model=await R.prepare([r]),summary=A.aggregate([{calc:C.analyze(r)}]);
+  near(summary.distanceM,20);near(model.net.rides[0].total,summary.distanceM);
+  assert.deepEqual(R.live(model,{unit:"year",date:"2025-05-04"},date(2026,1,1)).stats,summary);
+  assert.deepEqual(R.annual(model,2025,date(2026,1,1)).stats,summary);
+});

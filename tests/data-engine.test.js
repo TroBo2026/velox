@@ -176,3 +176,62 @@ test("adaptive evidence separates uncertain returns, vertical motion and support
     assert.equal(hill.fresh[key],hill.old[key]);
   }
 });
+
+test("web-2.3 distinguishes a contradictory GPS excursion from a supported turn",()=>{
+  function compare(xs,speeds,times=xs.map((_,i)=>i),pauses=[]) {
+    const record=ride(xs.map((x,i)=>gps(times[i],x,0,{accuracy:4,speed:speeds[i]})));
+    record.pauseIntervals=pauses;
+    const before=JSON.stringify(record);
+    const old=Core.analyze(record,{version:"web-2.2"}),current=Core.analyze(record);
+    assert.equal(JSON.stringify(record),before);
+    return {old,current};
+  }
+  const xs=[0,5,10,35,10,15,20],slow=[5,5,2,2,2,5,5];
+  const {old,current}=compare(xs,slow);
+  assert.ok(Math.abs(old.distanceM-70)<1e-6 && Math.abs(old.maxSpeed-90)<1e-6);
+  assert.ok(Math.abs(current.distanceM-20)<1e-6 && Math.abs(current.maxSpeed-18)<1e-6);
+  assert.equal(current.quality.reasons["speed-unconfirmed"],2);
+  assert.equal(current.stoppedGpsSeconds,0);
+  assert.ok(Math.abs(current.unknownSeconds-old.unknownSeconds-2)<1e-6);
+  // Missing reports provide no evidence against a real acceleration or a tight turn.
+  for(const speeds of [[5,5,25,25,25,5,5],[5,5,2,null,2,5,5]]){
+    const c=compare(xs,speeds);
+    assert.equal(c.current.distanceM,c.old.distanceM);
+    assert.equal(c.current.maxSpeed,c.old.maxSpeed);
+  }
+  const pause=compare(xs,slow,undefined,[{startedAt:base+3000,endedAt:base+4000}]);
+  assert.equal(pause.current.distanceM,pause.old.distanceM);
+  assert.equal(pause.current.pauseSeconds,1);
+  const gap=compare(xs,slow,[0,1,2,3,40,41,42]);
+  assert.equal(gap.current.distanceM,gap.old.distanceM);
+  assert.equal(gap.current.gapSeconds,37);
+  // No replacement by a synthetic connector: a small residual displacement is unresolved.
+  const residual=compare([0,5,10,35,11,16,21],slow);
+  assert.ok(Math.abs(residual.current.distanceM-20)<1e-6);
+});
+
+test("quality-dependent median preserves more of a resolved 12 m hill",()=>{
+  const hill=i=>100+12*Math.max(0,1-Math.abs(i-30)/10);
+  const white=i=>[0,1,-1,.4,-.4][i%5];
+  function compare(height,accuracy=2,dt=1) {
+    const record=ride(Array.from({length:61},(_,i)=>gps(i*dt,i*5,0,{
+      accuracy:4,speed:5/dt,altitude:height(i),altitudeAccuracy:accuracy
+    })));
+    const old=Core.analyze(record,{version:"web-2.2"}),current=Core.analyze(record);
+    assert.equal(current.distanceM,old.distanceM);
+    assert.equal(current.elevationProfile.coveredM,old.elevationProfile.coveredM);
+    assert.equal(current.elevationProfile.barometerCount,0);
+    return {old,current};
+  }
+  for(const signal of [hill,i=>hill(i)+white(i)]){
+    const {old,current}=compare(signal);
+    for(const key of ["elevationGain","elevationLoss"]){
+      assert.ok(current[key]>old[key]+.8 && current[key]<12);
+    }
+  }
+  for(const c of [compare(i=>100+white(i)),compare(i=>100+3*Math.sin(i/9)),
+      compare(hill,18),compare(hill,null),compare(hill,2,6)]){
+    assert.equal(c.current.elevationGain,c.old.elevationGain);
+    assert.equal(c.current.elevationLoss,c.old.elevationLoss);
+  }
+});

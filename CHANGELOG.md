@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.3
+
+- Web-2.3 prüft isolierte GPS-Rücksprünge anhand dreier Tempomeldungen und verwendet ein kleineres Medianfenster bei dichter, präziser Höhenabdeckung.
+
 ## 0.19.2 – Adaptive Sensorfusion
 
 Neue Fahrten verwenden web-2.2. Die Auswertung kennzeichnet unsichere Rückkehrbewegungen und widersprüchliche Höhenbewegungen. Ein einzelner Tempoaussetzer kann durch einen fortlaufenden GPS-Verlauf und benachbarte Tempomeldungen bestätigt überbrückt werden.
