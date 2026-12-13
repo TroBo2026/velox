@@ -66,9 +66,10 @@
     });
   }
 
-  const LEGACY = "web-0.13.1", V2 = "web-2.0", V21 = "web-2.1", CURRENT = "web-2.2";
+  const LEGACY = "web-0.13.1", V2 = "web-2.0", V21 = "web-2.1", V22 = "web-2.2", CURRENT = "web-2.3";
   const DRIFT_CAP_M = 20;
-  const adaptiveSpeed = version => version===V21 || version===CURRENT;
+  const adaptiveMotion = version => version === V22 || version === CURRENT;
+  const adaptiveSpeed = version => version === V21 || adaptiveMotion(version);
   function versionOf(ride) {
     return ride?.analysisVersion ?? LEGACY;
   }
@@ -157,15 +158,29 @@
     return finite(point?.speed) && point.speed>=0 &&
       Math.abs(point.speed*3.6-kmh)<=Math.max(2,0.25*kmh);
   }
+  // A contradictory round trip with reported low speeds on all three fixes.
+  function unsupportedExcursion(a, b, c, pauses) {
+    if (![a,b,c].every(p => validPoint(p) && finite(p.accuracy) && p.accuracy > 0 &&
+          finite(p.speed) && p.speed >= 0) || overlapsPause(a.t,c.t,pauses)) return false;
+    const out = classify(a,b,false,CURRENT), back = classify(b,c,false,CURRENT);
+    if (out.kind !== "moving" || back.kind !== "moving") return false;
+    const shorter = Math.min(out.distanceM,back.distanceM);
+    const net = haversine(a,c);
+    const reported = Math.max(a.speed,b.speed,c.speed);
+    return net <= Math.min(shorter/5,a.accuracy,c.accuracy) &&
+      Math.min(out.speedKmh,back.speedKmh) > 2*reported*3.6+2 &&
+      // Require a substantial excursion relative to the uncertainty at both ends.
+      shorter > 2*Math.max(a.accuracy,c.accuracy);
+  }
   function assessedInterval(points,i,pauses,useDoppler,version){
     const a=points[i-1],b=points[i],prior=points[i-2],next=points[i+1];
     const c=classify(a,b,useDoppler,version);
-    if(version===CURRENT && c.reason==="sensor-still" && b.speed===0 && a.speed>0 && a.accuracy>0 && b.accuracy>0 &&
+    if(adaptiveMotion(version) && c.reason==="sensor-still" && b.speed===0 && a.speed>0 && a.accuracy>0 && b.accuracy>0 &&
         Math.max(a.accuracy,b.accuracy)<=DRIFT_CAP_M && matchesSensor(a,c.speedKmh) &&
         next?.speed>0 && matchesSensor(next,c.speedKmh) && supportsStep(a,b,next,pauses)){
       return classify(a,b,false,version);
     }
-    if(version===CURRENT && c.kind!=="gap" && (verticalConflict(prior,a,b,pauses) || verticalConflict(a,b,next,pauses))){
+    if(adaptiveMotion(version) && c.kind!=="gap" && (verticalConflict(prior,a,b,pauses) || verticalConflict(a,b,next,pauses))){
       return {...c,kind:"gap",reason:"vertical-conflict"};
     }
     if(c.kind!=="moving" || (!adaptiveSpeed(version) && version!==V2))return c;
@@ -175,8 +190,13 @@
         (localReturn(prior,a,b,pauses) || localReturn(a,b,next,pauses))){
       return {...c,kind:"stopped",reason:"stationary-drift"};
     }
-    if(version===CURRENT && imprecise && (localReturn(prior,a,b,pauses,true) || localReturn(a,b,next,pauses,true))){
+    if(adaptiveMotion(version) && imprecise && (localReturn(prior,a,b,pauses,true) || localReturn(a,b,next,pauses,true))){
       return {...c,kind:"gap",reason:"uncertain-return"};
+    }
+    if (version === CURRENT && finite(a.speed) && finite(b.speed) &&
+        2*Math.max(a.speed,b.speed)*3.6+2 < c.speedKmh &&
+        (unsupportedExcursion(prior,a,b,pauses) || unsupportedExcursion(a,b,next,pauses))) {
+      return {...c,kind:"gap",reason:"speed-unconfirmed"};
     }
     if(version===V2)return c;
     // A pair of independently timed low reports can contradict a positional peak.
@@ -236,7 +256,7 @@
 
   /* Rohhöhen für die Höhen-Engine. Stillstands-Samples werden ausgelassen (stehende GPS-Höhe
      ist nur Rauschen), echte Lücken beginnen ein neues Segment. */
-  function buildElevation(points, cls, heightStatus, onSmoothed) {
+  function buildElevation(points, cls, heightStatus, onSmoothed, version) {
     const raw = [];
     let distance = 0, segment = 0;
     for (let i = 0; i < points.length; i++) {
@@ -262,7 +282,7 @@
       raw.push({ pointIndex:i, distanceM: distance, altitude: p.alt, time: p.t, segment, accuracy: acc,
         source: p.altSource || "gps", lat: p.lat, lon: p.lon });
     }
-    const processed = elevation.process(raw, {onSmoothed, onSpike:heightStatus ? p=>{heightStatus[p.pointIndex]="altitude-spike";} : undefined});
+    const processed = elevation.process(raw, {adaptive:version === CURRENT, onSmoothed, onSpike:heightStatus ? p=>{heightStatus[p.pointIndex]="altitude-spike";} : undefined});
     return {
       samples: processed.samples, coveredM: processed.coveredM, gain: processed.gain, loss: processed.loss, distanceM: distance,
       validCount: processed.validCount, totalCount: points.length, minimum: processed.min, maximum: processed.max,
@@ -435,7 +455,7 @@
     const pauses = opts.pauses ?? ridePauses(ride);
     const {points, scan:s, decisions} = scanRide(ride, algorithmVersion, pauses);
     const heightStatus = decisions ? [] : null;
-    const profile = buildElevation(points, s.cls, heightStatus, opts.onSmoothed);
+    const profile = buildElevation(points, s.cls, heightStatus, opts.onSmoothed, algorithmVersion);
     if (decisions) {
       for (const d of decisions) d.heightStatus = heightStatus[d.pointIndex] ?? "duplicate";
     }

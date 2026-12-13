@@ -39,17 +39,35 @@
     return { screened, spikesRejected };
   }
 
-  function smoothAt(list, i) {
+  function smoothAt(list, i, adaptive) {
     const s = list[i], values = [s.altitude];
+    // A dense, precise neighbourhood can resolve shorter features. Keep the
+    // established window near gaps, at edges or with uncertain vertical fixes.
+    const nearby = adaptive && i >= 2 && i+2 < list.length &&
+      list.slice(i-2,i+3).every((p,j,window) => p.segment === s.segment &&
+        finite(p.accuracy) && p.accuracy > 0 && p.accuracy <= 3 && (!j ||
+          (p.time > window[j-1].time && p.time-window[j-1].time <= 5000 &&
+           p.distanceM > window[j-1].distanceM && p.distanceM-window[j-1].distanceM <= STEP_M/2)))
+      ? [s.altitude] : null;
     for (let j = i - 1, n = 0; j >= 0 && n < SMOOTH_MAX_SIDE; j--, n++) {
       const o = list[j];
       if (o.segment !== s.segment || s.distanceM - o.distanceM > SMOOTH_RADIUS_M || s.time - o.time > SMOOTH_MAX_AGE_MS) break;
       values.push(o.altitude);
+      if (nearby && Math.abs(o.distanceM-s.distanceM) <= STEP_M) nearby.push(o.altitude);
     }
     for (let j = i + 1, n = 0; j < list.length && n < SMOOTH_MAX_SIDE; j++, n++) {
       const o = list[j];
       if (o.segment !== s.segment || o.distanceM - s.distanceM > SMOOTH_RADIUS_M || o.time - s.time > SMOOTH_MAX_AGE_MS) break;
       values.push(o.altitude);
+      if (nearby && Math.abs(o.distanceM-s.distanceM) <= STEP_M) nearby.push(o.altitude);
+    }
+    if (nearby && nearby.length >= 3) {
+      // Demand relief supported by several fixes, even when reported accuracy is optimistic.
+      values.sort((a,b) => a-b);
+      const trim = Math.floor(values.length/5);
+      if (values[values.length-1-trim] - values[trim] > Math.max(6, 3*s.accuracy)) return median(nearby);
+      const mid = Math.floor(values.length/2);
+      return values.length % 2 ? values[mid] : (values[mid-1]+values[mid])/2;
     }
     return values.length >= 3 ? median(values) : s.altitude;
   }
@@ -133,7 +151,7 @@
       (!finite(s.accuracy) || (s.accuracy >= 0 && s.accuracy <= maxAccuracy)));
     const { screened, spikesRejected } = screenSpikes(valid, opts.onSpike);
     const coveredM=screened.reduce((sum,p,i)=>i && screened[i-1].segment===p.segment ? sum+Math.max(0,p.distanceM-screened[i-1].distanceM) : sum,0);
-    const smoothed = screened.map((s, i) => ({ ...s, elevationM: smoothAt(screened, i) }));
+    const smoothed = screened.map((s, i) => ({ ...s, elevationM: smoothAt(screened, i, opts.adaptive) }));
 
     if (opts.onSmoothed) smoothed.forEach(s=>opts.onSmoothed(s.pointIndex,s.elevationM));
     const rows = [];

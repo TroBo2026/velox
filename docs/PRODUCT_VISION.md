@@ -312,3 +312,26 @@ Eine 24-m-Route mit rechtwinkligen Kurven und eine 32-m-Gerade ohne Gerätetempo
 **Freigabeprüfung.** Alle elf JavaScript-Testdateien, die Syntaxprüfung, das Diagnose-Exportschema und die Wrapped-Zeitzonenprüfungen in Berlin und New York waren erfolgreich. Fünf lokale Chromium-Prüfungen deckten Offline-Aufzeichnung, Wiederherstellung, JSON-Sicherung, Neuberechnung und Rücknahme, Explorer, Wrapped sowie ein unterbrochenes App-Update ab. Ein physischer iPhone-Test mit GPS-Empfang steht aus.
 
 **Grenzen.** Eine echte kurze Rückfahrt ohne Tempodaten kann dieselben Beobachtungen liefern wie GPS-Drift. Die Tabelle zeigt den daraus entstehenden Distanzverlust. Der Höhenfilter dämpft auch reale Gipfel und Profilenden. Eine zuverlässige Aussage zur Genauigkeit auf der realen Fahrt erfordert die Originalzeitreihe und eine unabhängige Referenz. [Rechenvertrag](ANALYSIS_SPEC.md#web-0192--adaptive-sensorfusion-web-22)
+
+## Paketbericht · Adaptive Web-Auswertung 0.19.3
+
+Ausgangspunkt war Main bei `d1da12c` mit web-2.2. Die Änderung erweitert die gemeinsame Intervallprüfung und den bestehenden Höhenmedian. Distanz bleibt die Summe angenommener Positionsintervalle. Die Auswertung aller drei Produktbereiche stammt aus derselben Engine. Die Versionsangabe im vorhandenen Auswahlfeld und das Diagnose-Exportschema kennen auch web-2.3.
+
+| Synthetische Fahrt oder Gegenprobe | Web 0.19.2 | Web 0.19.3 |
+|---|---:|---:|
+| 20 m Sollstrecke, ein widersprüchlicher GPS-Sprung von 25 m hin und zurück | 70 m, Spitze 90 km/h | 20 m, Spitze 18 km/h, 2 s ungeklärt |
+| Gleiche Geometrie, Kehrtwende durch Gerätetempo gestützt | 70 m, 90 km/h | 70 m, 90 km/h |
+| Gleiche Geometrie, am Wendepunkt fehlt das Tempo | 70 m, 90 km/h | 70 m, 90 km/h |
+| Synthetisches 3.973-Punkte-Archiv mit Stillstand und Empfangslücke | 9.427,90 m, 3.769 s Bewegung | 9.427,90 m, 3.769 s Bewegung |
+| 300 m Fahrt, kurzer Hügel mit je 12 m Auf- und Abstieg | je 5,29 m | je 6,15 m |
+| Derselbe Hügel mit zusätzlichem Höhenrauschen | je 5,39 m | je 6,34 m |
+| Flache Strecke mit wechselndem Höhenrauschen | 0 m Auf- und Abstieg | 0 m Auf- und Abstieg |
+| Derselbe Hügel mit 18 m Höhengenauigkeit | je 0 m | je 0 m |
+
+Die Tests in `tests/data-engine.test.js` erzeugen die Messungen lokal. Pausen, Sensorlücken, schnelle reale Bewegungen, Kurven und unveränderte Rohdaten sind abgedeckt. Bei einem verworfenen Rücksprung mit 1 m verbleibender Ortsänderung fehlen dieser Meter und seine Bewegungszeit in der Auswertung. Eine echte Kehrtwende mit drei fälschlich langsamen Meldungen kann wie der künstliche Sprung aussehen. Das Höhenprofil unterschätzt weiterhin den kurzen Gipfel. Räumlich zusammenhängende GPS-Höhenfehler können wie Gelände aussehen.
+
+**Filtervergleich.** Auf einem exakten 5-m-Distanzraster mit flachem Sollprofil und einem künstlichen Höhenfehler von `3 m × sin(i/9)` für Messindex `i` ergab das bisherige Verfahren 0 m Aufstieg und 4,63 m Abstieg. Ein überall auf ±25 m verkleinerter Median erzeugte 2,78 / 4,97 m. Eine pauschal auf 1,5 m gesenkte Hysterese ergab 1,74 / 4,63 m. Die gewählte adaptive Variante ergab 0 / 4,63 m. Beim 12-m-Hügel auf demselben exakten Raster stieg die erfasste Höhe von 5,25 auf 6,15 m. Die leicht abweichenden Werte der Tabelle entstehen auf den aus Koordinaten berechneten Distanzen an den Fenstergrenzen.
+
+**Referenzwerte aus dem Fahrtenbericht.** Für den 24.11. liegen 3.973 Punkte, 9,18 km VELOX gegenüber 8,65 km Aura (+0,53 km), 43,86 km/h GPS-Rohspitze, 24,44 km/h Gerätetempo und 24,4 km/h Aura sowie 118 m Aura-Aufstieg vor. Die früher berichteten Aufzeichnungsdauern unterscheiden sich um 9:08 Minuten. Für den 12.12. liegen 5.155 Punkte, 23,16 km VELOX gegenüber 23,08 km Aura (+0,08 km), 23,557 km GPS-Rohstrecke, 82,42 km/h GPS-Rohspitze, 40,24 km/h Gerätetempo, 40,2 km/h Aura sowie 230 / 231 m Aura-Auf-/Abstieg vor. Laut Bericht fehlte am 12.12. das Barometer. Bereits die bisherige VELOX-Distanz liegt 397 m unter der GPS-Rohstrecke dieser Fahrt. Für beide Fahrten fehlten lokal die Originalzeitreihen. Eine Neuberechnung, punktgenaue Ursachen und eine Aussage zur Höhenabdeckung dieser Fahrten sind daher offen. Die Vergleichswerte gehen nicht als Parameter in die Auswertung ein. [Rechenvertrag](ANALYSIS_SPEC.md#web-0193--positionssprünge-und-kurze-anstiege-web-23)
+
+**Abnahme.** Alle elf JavaScript-Testdateien, die Syntaxprüfung, das Diagnose-Exportschema und die Wrapped-Prüfung in den Zeitzonen Berlin und New York waren erfolgreich. Für jede der vier früheren Rechenversionen wurde die vollständige Ausgabe auf einer synthetischen 501-Punkte-Fahrt mit dem veröffentlichten Quellstand verglichen. Alle vier Ausgaben waren identisch. Die neuen Konsistenztests prüfen auch die gewertete Distanz der Sprungfahrt in Analytics, Explorer und Wrapped Live/Annual.
