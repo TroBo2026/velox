@@ -139,3 +139,13 @@ test("old and mixed-source exports retain the stored version, unavailable source
   assert.equal(trial.rows[1].inputHeightSource,"barometer");
   assert.equal(trial.metrics.quality,null);
 });
+
+test("product inspector follows stored legacy points, shares the calculation and preserves the lab reference",()=>{
+  const ride={points:[{lat:0,lon:0,t:1000,accuracy:4,speed:2},{lat:0,lon:.00004,t:2000,accuracy:4,speed:2}],
+    rawCapture:{format:1,legacyPointCount:0,observations:[]},startedAt:1000,endedAt:2000};
+  const calc=Core.analyze(ride,{version:Core.LEGACY});
+  const data=D.inspectActivity(ride,calc,[]);
+  assert.equal(data.analysis,calc);assert.equal(data.timed.length,2);
+  assert.equal(data.rows[1].source,"legacy");assert.equal(data.rows[1].cumulativeM,calc.distanceM);
+  assert.equal(D.open(ride,Core.LEGACY).timed.length,0);
+});

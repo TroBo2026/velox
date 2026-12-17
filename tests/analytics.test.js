@@ -89,3 +89,33 @@ test("large synthetic track, independent analytics cost and segmented profile en
   assert.equal(profile.length,19999);near(profile.at(-1).distanceM,c.distanceM);assert.ok(d.hills.length>0);
   console.log("20000 synthetic points: core",Math.round(prepared-t),"ms; analytics + speed profile",Math.round(end-prepared),"ms");
 });
+test("chart windows anchor the pinch, keep extrema and never merge disconnected runs",()=>{
+  const W=require("../chart-window").VELOXWindow,C=require("../charts").VELOXCharts;
+  assert.deepEqual(W.windowAt([0,100],50,20,.2,2),[10,60]);
+  assert.deepEqual(W.windowAt([0,100],1,100,.5,4),[96,100]);
+  const rows=Array.from({length:4000},(_,i)=>({x:i,y:i===53?99:i===68?-100:0,segment:i<499?0:i<500?1:2}));
+  const reduced=C.thin(rows,80);
+  for(const i of [0,53,68,498,499,500,3999])assert.ok(reduced.includes(rows[i]));
+  assert.equal(W.bound([{x:0},{x:1},{x:1},{x:4}],1,"x",true),3);
+});
+test("segment selection preserves the active ride budget, arbitrary edge fractions and legacy pause uncertainty",()=>{
+  const steps=Array.from({length:241},(_,i)=>[i*2+(i>=140?120:0),5*(i-Math.min(10,Math.max(0,i-60))),100+Math.min(i,240-i)*.4]);
+  const r=ride(steps,{pauses:[{start:base+200000,end:base+210000}]});
+  for(const version of [Core.CURRENT,Core.LEGACY]){
+    const c=Core.analyze(r,{version}),idx=A.segmentIndex(r,c,A.activity(c)),s=idx.summary(idx.start,idx.end);
+    for(const [a,b] of [["seconds","totalSeconds"],["moving","movingSeconds"],["distance","distanceM"],["gap","gapSeconds"],["pause","pauseSeconds"],["stopped","stoppedGpsSeconds"],["unknown","unknownSeconds"],["gain","elevationGain"],["loss","elevationLoss"]])near(s[a],c[b]);
+    assert.equal(s.stops,c.stops.count);
+    const mid=base+13457,first=idx.summary(idx.start,mid),last=idx.summary(mid,idx.end);
+    for(const k of ["seconds","distance","gain","loss","moving","stopped","gap","pause","unknown"])near(first[k]+last[k],s[k]);
+    near(idx.timeAt(12.5,"start"),base+5000,.001);near(idx.summary(base+500,base+1500).distance,2.5);
+  }
+  const old=ride([[0,0],[1,5],[2,10]],{pausedMs:1000}),calc=Core.analyze(old);
+  const part=A.segmentIndex(old,calc,A.activity(calc)).summary(base,base+500);
+  assert.equal(part.pause,null);assert.equal(part.unknown,null);assert.equal(part.gain,null);
+});
+test("a stationary distance plateau has one interior time boundary for adjacent selections",()=>{
+  const r=ride([[0,0],[1,5],[11,5],[12,10]]);
+  const c=Core.analyze(r),idx=A.segmentIndex(r,c,A.activity(c)),boundary=c.intervals[0].distanceM;
+  assert.equal(idx.timeAt(boundary,"start"),idx.timeAt(boundary,"end"));
+  near(idx.summary(idx.timeAt(boundary,"start"),idx.end).stopped,10);
+});

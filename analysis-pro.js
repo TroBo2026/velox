@@ -214,6 +214,20 @@
       const unit=period.value||"all",group=$("analyticsGroup").value||"month",field=$("analyticsMetric").value||"distanceM";
       $("analyticsStartField").hidden=unit==="all";$("analyticsEndField").hidden=unit!=="custom";
       const range=A.period(start.value,unit,end.value);
+      $("analyticsPaging").hidden=unit==="all" || !range;
+      function shift(direction){
+        const first=new Date(range.start),after=new Date(range.end);
+        if(unit==="year")first.setFullYear(first.getFullYear()+direction);
+        else if(unit==="month")first.setMonth(first.getMonth()+direction);
+        else{
+          const civil=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());
+          const days=Math.round((civil(after)-civil(first))/86400000);
+          first.setDate(first.getDate()+direction*days);
+          if(unit==="custom"){after.setDate(after.getDate()+direction*days-1);end.value=A.dateKey(after);}
+        }
+        start.value=A.dateKey(first);render();
+      }
+      $("analyticsPrev").onclick=()=>shift(-1);$("analyticsNext").onclick=()=>shift(1);
       const {entries:filtered,buckets,summary:s}=A.calendar(entries,range,group);
       visible=filtered;
       $("analyticsSummary").innerHTML=range?'<div class="analytics-kpis">'+

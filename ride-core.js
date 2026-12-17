@@ -607,6 +607,6 @@
     const engine = createCore(elevation, source, {maxGapSeconds,maxHorizontalAccuracyM});
     return engine.analyze(ride,{...observations,version});
   }
-  return { assessedInterval, adaptiveSpeed, matchesSensor, gradeBands, intervalQuality, experiment, summary, validMetadata, LEGACY, CURRENT, versionOf, scanRide, speedProfile, FILTERS, GRADE, haversine, validPoint, classify, ridePauses, overlapsPause, scan, buildElevation, gradeSeries, gradeStats,
+  return { locatedPauseMs, assessedInterval, adaptiveSpeed, matchesSensor, gradeBands, intervalQuality, experiment, summary, validMetadata, LEGACY, CURRENT, versionOf, scanRide, speedProfile, FILTERS, GRADE, haversine, validPoint, classify, ridePauses, overlapsPause, scan, buildElevation, gradeSeries, gradeStats,
     fastestKilometer, stopStats, splits, analyze, calcRide: analyze, quantile };
 });

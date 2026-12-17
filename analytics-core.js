@@ -140,6 +140,76 @@
     return samples.map(p=>({...p,y:p.elevationM}));
   }
 
+  // Attribute existing engine increments to the interval in which they were confirmed.
+  function segmentIndex(ride,c,detail){
+    const start=finite(ride.startedAt)?ride.startedAt:c.points.find(p=>finite(p?.t))?.t??0;
+    const end=start+c.totalSeconds*1000,steps=[];
+    let meters=0;
+    for(const it of c.intervals){
+      steps.push({start:it.from.t,end:it.to.t,left:meters,right:meters+it.distanceM});
+      meters+=it.distanceM;
+    }
+    function timeAt(m,side){
+      if(!steps.length)return side==="end"?end:start;
+      if(side==="start" && m<=0)return start;
+      if(side==="end" && m>=meters)return end;
+      let lo=0,hi=steps.length-1;
+      while(lo<hi){
+        const mid=(lo+hi)>>>1;
+        if(steps[mid].right<m)lo=mid+1;else hi=mid;
+      }
+      const s=steps[lo],fraction=Math.max(0,Math.min(1,(m-s.left)/(s.right-s.left)));
+      return s.start+fraction*(s.end-s.start);
+    }
+    function distanceAt(t){
+      let lo=0,hi=steps.length;
+      while(lo<hi){
+        const mid=(lo+hi)>>>1;
+        if(steps[mid].end<t)lo=mid+1;else hi=mid;
+      }
+      const s=steps[lo];
+      if(!s)return meters;
+      if(t<=s.start)return s.left;
+      return s.left+(s.right-s.left)*(t-s.start)/(s.end-s.start);
+    }
+    const heights=[],samples=c.elevationProfile.samples;
+    for(let i=0;i<samples.length;){
+      let j=i+1;
+      while(j<samples.length && samples[j].segment===samples[i].segment)j++;
+      const part=samples.slice(i,j);
+      let prevGain=0,prevLoss=0;
+      Elevation.zigzag(part.map(p=>p.elevationM),c.elevationProfile.climbThresholdM,(k,gain,loss)=>{
+        if(k)heights.push({a:part[k-1].time,b:part[k].time,gain:gain-prevGain,loss:loss-prevLoss});
+        prevGain=gain;prevLoss=loss;
+      });
+      i=j;
+    }
+    function summary(a,b){
+      const overlap=(x,y)=>Math.max(0,Math.min(y,b)-Math.max(x,a));
+      let moving=0,distance=0,stopped=0,gap=0,gain=0,loss=0,height=false;
+      for(const s of steps){
+        const ms=overlap(s.start,s.end);
+        if(ms){moving+=ms/1000;distance+=(s.right-s.left)*ms/(s.end-s.start);}
+      }
+      c.scan.cls.forEach((v,i)=>{
+        if(!v || !i)return;
+        if(v.kind==="stopped")stopped+=overlap(c.points[i-1].t,c.points[i].t)/1000;
+        if(v.reason==="gap")gap+=overlap(c.points[i-1].t,c.points[i].t)/1000;
+      });
+      for(const h of heights){
+        const ms=overlap(h.a,h.b);
+        if(ms){height=true;gain+=h.gain*ms/(h.b-h.a);loss+=h.loss*ms/(h.b-h.a);}
+      }
+      const full=a===start && b===end;
+      const pause=c.unlocatedPauseSeconds>0?(full?c.pauseSeconds:null):Core.locatedPauseMs(a,b,Core.ridePauses(ride))/1000;
+      const seconds=(b-a)/1000,rest=seconds-moving-stopped-gap-(pause??0);
+      return {seconds,moving,distance,stopped,gap,pause,unknown:pause!==null && rest>=-1e-6?Math.max(0,rest):null,
+        speed:moving?distance/moving*3.6:null,gain:height?gain:null,loss:height?loss:null,
+        stops:detail.stops.filter(s=>overlap(s.startMs,s.endMs)>0).length};
+    }
+    return {start,end,timeAt,distanceAt,summary};
+  }
+
   function dateKey(date){
     return [date.getFullYear(),String(date.getMonth()+1).padStart(2,"0"),String(date.getDate()).padStart(2,"0")].join("-");
   }
@@ -184,5 +254,5 @@
     }
     return {entries:selected,summary:aggregate(selected),buckets:[...groups.keys()].sort().map(key=>({key,...aggregate(groups.get(key))}))};
   }
-  return {activity,profile,supportedSpeed,period,dateKey,calendar,aggregate};
+  return {activity,profile,segmentIndex,supportedSpeed,period,dateKey,calendar,aggregate};
 });

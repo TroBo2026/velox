@@ -1,7 +1,7 @@
 /* Read-only drill-down in the activity archive. Native controls also work offline. */
 (()=>{
   "use strict";
-  const A=window.VELOXAnalytics,Charts=window.VELOXCharts;
+  const A=window.VELOXAnalytics;
   const number=(n,unit="",digits=1)=>Number.isFinite(n)?n.toLocaleString("de-DE",{maximumFractionDigits:digits})+(unit?" "+unit:""):"–";
   function duration(s){
     if(!Number.isFinite(s))return "–";
@@ -15,13 +15,18 @@
     stops:["Stopp-Zeitachse","s"],splits:["Kilometervergleich","km/h"],coverage:["Messwertabdeckung","%"],
     intervals:["Messintervalle","Messungen"]
   };
-  function detail(host,ride,c,onHover){
+  let session;
+  function leave(){session?.dispose();session=null;}
+  function detail(host,ride,c,onHover,onLayer){
+    leave();
     if(!host)return;
-    const extra=A.activity(c),cache=new Map(),axes=new Map();
+    const extra=A.activity(c);
     let diagnostics;
     const diagnostic=()=>diagnostics??=window.VELOXDiagnostics.open(ride,c.algorithmVersion);
     const start=Number.isFinite(ride.startedAt)?ride.startedAt:c.points.find(p=>Number.isFinite(p?.t))?.t??0;
-    const controls='<div class="analytics-controls"><label>Diagramm<select id="ax-mode">'+Object.entries(modes).map(([k,[label]])=>'<option value="'+k+'">'+label+'</option>').join("")+'</select></label>'+
+    const groups={"Fahrt und Zeit":["speed","distance","zones","times","stops","splits"],"Gelände":["height","grade","hill","gain"],"Messqualität":["accuracy","coverage","intervals"]};
+    const options=Object.entries(groups).map(([label,keys])=>'<optgroup label="'+label+'">'+keys.map(k=>'<option value="'+k+'">'+modes[k][0]+'</option>').join("")+'</optgroup>').join("");
+    const controls='<div class="analytics-controls"><label>Diagramm<select id="ax-mode">'+options+'</select></label>'+
       '<label id="ax-hill-field" hidden>Abschnitt<select id="ax-hill">'+extra.hills.map((h,i)=>'<option value="'+i+'">'+(h.direction>0?"Anstieg":"Abfahrt")+' · '+number(h.startM/1000,"km",2)+'</option>').join("")+'</select></label>'+
       '<label id="ax-axis-field">Achse<select id="ax-axis"><option value="distance">Distanz</option><option value="time">Zeit</option></select></label>'+
       '<label id="ax-zoom-field">Zoom<select id="ax-zoom"><option value="1">Gesamt</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>'+
@@ -54,12 +59,16 @@
         onHover(item.point??null);
       };
     }
+    let measurements;
+    const inspect=()=>measurements??=window.VELOXDiagnostics.inspectActivity(ride,c,extra.stops);
+    session=window.VELOXInteractive.mount(host,ride,c,extra,inspect,onHover,onLayer);
     function draw(){
       const mode=el("mode").value,unit=modes[mode][1],zoom=Number(el("zoom").value);
       const bar=["stops","zones","times","splits","coverage","intervals"].includes(mode);
-      el("axis-field").hidden=bar||mode==="accuracy";el("zoom-field").hidden=bar;
+      el("axis-field").hidden=bar;el("zoom-field").hidden=bar;
       el("hill-field").hidden=mode!=="hill";el("pan-field").hidden=bar||zoom===1;
       el("info").textContent="";el("plot").onclick=null;onHover(null);
+      session.configure(mode,el("axis").value==="time",Number(el("hill").value),bar);
       if(mode==="zones")return drawBars(c.speedZones.map(z=>({label:z.label,value:z.seconds})),unit);
       if(mode==="times"){
         if(c.unknownSeconds===null){el("info").textContent="Die gespeicherten Zeiten erlauben keine eindeutige Aufteilung.";return drawBars([],unit);}
@@ -80,51 +89,13 @@
           s.intervalBins.map((value,i)=>({label:["Bis 1 s",">1 bis 2 s",">2 bis 5 s",">5 bis 30 s","Über 30 s"][i],value}));
         return drawBars(items,unit);
       }
-      const kind=mode==="hill"?"height":mode;
-      if(!cache.has(kind)){
-        if(kind==="accuracy"){
-          let segment=0;
-          const points=[];
-          for(const r of diagnostic().rows){
-            if(r.accuracyM===null || r.accuracyM<0 || !Number.isFinite(r.time)){segment++;continue;}
-            if(r.status==="rejected")segment++;
-            points.push({...r,y:r.accuracyM,segment});
-            if(r.status==="rejected")segment++;
-          }
-          cache.set(kind,points);
-        }else cache.set(kind,A.profile(c,kind));
-      }
-      const hillIndex=Number(el("hill").value);
-      let points=cache.get(kind);
       if(mode==="hill"){
-        const h=extra.hills[hillIndex];
-
-        if(h)el("info").textContent=number(h.distanceM,"m",0)+" · "+number(h.direction*h.gainM,"Hm",0)+" · "+duration(h.seconds)+(h.vam!==null?" · VAM "+number(h.vam,"m/h",0):"");
+        const h=extra.hills[Number(el("hill").value)];
+        if(h)el("info").textContent=number(h.distanceM,"m",0)+" · "+number(h.direction*h.gainM,"Hm",0)+" · "+duration(h.seconds);
       }
-      const time=mode==="accuracy" || el("axis").value==="time";
-      const axisKey=[mode,mode==="hill"?hillIndex:"",time].join("/");
-      if(!axes.has(axisKey)){
-        if(mode==="hill"){
-          const h=extra.hills[hillIndex];
-          points=h?points.filter(p=>p.segment===h.segment && p.distanceM>=h.startM-1e-5 && p.distanceM<=h.endM+1e-5):[];
-        }
-        const projected=points.map(p=>({...p,x:time?(p.time-start)/1000:p.distanceM})).filter(r=>Number.isFinite(r.x));
-        if(time)projected.sort((a,b)=>a.x-b.x);
-        axes.set(axisKey,projected);
-      }
-      let rows=axes.get(axisKey);
-      const min=rows[0]?.x??0,max=rows.at(-1)?.x??min+1,span=(max-min)/zoom;
-      const from=min+(max-min-span)*Number(el("pan").value)/100;
-      const to=from+span;
-      if(zoom>1)rows=rows.filter(r=>r.x>=from && r.x<=to);
-      Charts.profileChart(el("plot"),{rows,xMin:from,xMax:to,axisScale:time?60:1000,axisUnit:time?"min":"km",
-        yTitle:unit,unit,ariaLabel:modes[mode][0],keepSelection:true,onHover,
-        tooltip:r=>[[time?"Zeit":"Distanz",time?duration(r.x):number(r.x/1000,"km",2)],[modes[mode][0],number(r.y,unit)]],
-        emptyText:"Für diesen Ausschnitt liegen keine auswertbaren Werte vor."});
     }
-    for(const id of ["mode","axis","zoom","hill"])el(id).onchange=draw;
-    el("pan").oninput=draw;
+    for(const id of ["mode","axis","hill"])el(id).onchange=draw;
     draw();
   }
-  window.VELOXAnalyticsView={detail};
+  window.VELOXAnalyticsView={detail,leave,seek:t=>session?.seek(t),register:(...args)=>session?.register(...args)};
 })();

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.0 – Interaktive Tourenanalyse
+
+Zoombare Profile, gekoppelte Messquellen, Segmentauswertung und Ereignisauswahl in den Tourendetails.
+
 ## 0.19.3
 
 - Web-2.3 prüft isolierte GPS-Rücksprünge anhand dreier Tempomeldungen und verwendet ein kleineres Medianfenster bei dichter, präziser Höhenabdeckung.

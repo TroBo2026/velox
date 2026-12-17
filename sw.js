@@ -1,5 +1,5 @@
 /* Versioned, same-origin PWA shell. A running document keeps its installed version. */
-const CACHE = "velox-shell-v58";
+const CACHE = "velox-shell-v59";
 const SHELL = [
   "./",
   "./index.html",
@@ -28,6 +28,8 @@ const SHELL = [
   "./diagnostics-view.js",
   "./app.js",
   "./analytics-core.js",
+  "./chart-window.js",
+  "./interactive-analysis.js",
   "./analytics-view.js",
   "./analysis-pro.js",
   "./velox-plus.js",
