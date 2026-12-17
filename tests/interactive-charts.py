@@ -179,6 +179,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=root)) as se
     page.locator("#tourCompare").click()
     pair=page.locator("#analyticsPair")
     comparison=pair.locator(".ax-comparison .vx-plot")
+    comparison.nth(1).locator("svg").wait_for()
     assert comparison.count()==2
     pair.get_by_label("Achse").select_option("time")
     axes=comparison.locator("svg .vx-axis-label")
