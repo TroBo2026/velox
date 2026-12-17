@@ -3,7 +3,11 @@
 (function (root) {
   "use strict";
   const finite = Number.isFinite;
-  const fmt = (n, d) => Number(n).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const formats = new Map();
+  function fmt(n, d) {
+    if (!formats.has(d)) formats.set(d,new Intl.NumberFormat("de-DE",{minimumFractionDigits:d,maximumFractionDigits:d}));
+    return formats.get(d).format(n);
+  }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let uid = 0;
 
@@ -20,9 +24,16 @@
   }
   function thin(rows, max) {
     if (rows.length <= max) return rows;
-    const stride = Math.ceil(rows.length / max), out = [];
-    for (let i = 0; i < rows.length; i++) {
-      if (i === 0 || i === rows.length - 1 || i % stride === 0 || rows[i].segment !== rows[i - 1].segment || rows[i].segment !== rows[i + 1].segment) out.push(rows[i]);
+    const stride = Math.ceil(rows.length / Math.max(1, Math.floor(max / 4))), out = [];
+    for (let first = 0; first < rows.length;) {
+      let end = first, low = first, high = first;
+      while (end + 1 < rows.length && end + 1 - first < stride && rows[end + 1].segment === rows[first].segment) {
+        end++;
+        if (rows[end].y < rows[low].y) low = end;
+        if (rows[end].y > rows[high].y) high = end;
+      }
+      for (const index of [...new Set([first, low, high, end])].sort((a,b) => a-b)) out.push(rows[index]);
+      first = end + 1;
     }
     return out;
   }
@@ -34,14 +45,15 @@
 
   function profileChart(box, cfg) {
     if (!box) return null;
-    const rows = (cfg.rows || []).filter((r) => finite(r.x) && finite(r.y));
+    const rows = cfg.validRows ? cfg.rows : (cfg.rows || []).filter((r) => finite(r.x) && finite(r.y));
     if (!rows.length) { box.innerHTML = '<div class="empty-state">' + esc(cfg.emptyText || "Nicht genügend Daten.") + "</div>"; return null; }
     const W = Math.max(240, Math.min(640, box.clientWidth || 640)), H = cfg.height || 200, L = 46, R = 16, T = 22, B = 26, pw = W - L - R, ph = H - T - B;
     const id = "vx" + (++uid), zeroBase = cfg.baseline === "zero";
-    const xMin = cfg.xMin ?? 0, xMax = Math.max(xMin + 1, cfg.xMax ?? rows[rows.length - 1].x);
+    const xMin = cfg.xMin ?? 0, xMax = ((cfg.xMax ?? rows.at(-1).x) > xMin ? (cfg.xMax ?? rows.at(-1).x) : xMin + 1);
     const axisScale = cfg.axisScale ?? 1000, axisUnit = cfg.axisUnit ?? "km";
     let yLo = Infinity, yHi = -Infinity;
-    rows.forEach((r) => { if (r.y < yLo) yLo = r.y; if (r.y > yHi) yHi = r.y; });
+    const shown = thin(rows, cfg.maxPoints || 480);
+    shown.forEach((r) => { if (r.y < yLo) yLo = r.y; if (r.y > yHi) yHi = r.y; });
     if (finite(cfg.reference)) { yLo = Math.min(yLo, cfg.reference); yHi = Math.max(yHi, cfg.reference); }
     if (cfg.yMin !== undefined) yLo = Math.min(yLo, cfg.yMin);
     if (cfg.yMax !== undefined) yHi = Math.max(yHi, cfg.yMax);
@@ -67,7 +79,6 @@
       xTicks += '<line class="vx-tick" x1="' + x.toFixed(1) + '" y1="' + (T + ph) + '" x2="' + x.toFixed(1) + '" y2="' + (T + ph + 4) + '"/><text class="vx-axis-label" x="' + x.toFixed(1) + '" y="' + (H - 7) + '" text-anchor="middle">' + fmt(k, kmDigits) + (" " + esc(axisUnit)) + "</text>";
     }
 
-    const shown = thin(rows, cfg.maxPoints || 480);
     const groups = [];
     shown.forEach((r) => {
       const g = groups[groups.length - 1];
@@ -92,14 +103,14 @@
       }
       flush();
     });
-    const bands = (cfg.bands || []).map((b) => {
-      const x1 = xFor(Math.max(0, b.from)), x2 = xFor(Math.min(xMax, b.to));
-      return '<rect class="vx-band" x="' + x1.toFixed(1) + '" y="' + T + '" width="' + Math.max(2, x2 - x1).toFixed(1) + '" height="' + ph + '"/>' +
+    const bands = (cfg.bands || []).filter(b => b.to >= xMin && b.from <= xMax).map((b) => {
+      const x1 = xFor(Math.max(xMin, b.from)), x2 = xFor(Math.min(xMax, b.to));
+      return '<rect class="vx-band vx-band-'+esc(b.type||'default')+'" x="' + x1.toFixed(1) + '" y="' + T + '" width="' + Math.max(2, x2 - x1).toFixed(1) + '" height="' + ph + '"/>' +
         (b.label ? '<text class="vx-band-label" x="' + (x1 + 4).toFixed(1) + '" y="' + (T + 11) + '">' + esc(b.label) + "</text>" : "");
     }).join("");
     let marks = "";
     if (cfg.extremes) {
-      const hi = rows.reduce((m, r) => (r.y > m.y ? r : m), rows[0]), lo = rows.reduce((m, r) => (r.y < m.y ? r : m), rows[0]);
+      const hi = shown.reduce((m, r) => (r.y > m.y ? r : m), rows[0]), lo = shown.reduce((m, r) => (r.y < m.y ? r : m), rows[0]);
       const mark = (r, up) => {
         const x = xFor(r.x), y = yFor(r.y), anchor = x > W - 70 ? "end" : x < L + 50 ? "start" : "middle";
         return '<circle class="vx-mark" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.2"/><text class="vx-mark-label" x="' + x.toFixed(1) + '" y="' + (up ? y - 7 : y + 14).toFixed(1) + '" text-anchor="' + anchor + '">' + yFmt(r.y) + " " + esc(cfg.unit || "") + "</text>";
@@ -123,7 +134,7 @@
     const cross = cursor.querySelector(".vx-cross"), dot = cursor.querySelector(".vx-dot");
     const announcement = box.querySelector(".vx-value-announcement");
     let hideTimer = null, index = 0;
-    function showAt(i, announce = false) {
+    function showAt(i, announce = false, notify = true) {
       index = Math.max(0, Math.min(rows.length - 1, i));
       const r = rows[index], x = xFor(r.x), y = yFor(r.y);
       cursor.removeAttribute("hidden");
@@ -134,21 +145,23 @@
       tip.removeAttribute("hidden");
       tip.style.left = "clamp(" + tip.offsetWidth / 2 + "px, " + x / W * 100 + "%, calc(100% - " + tip.offsetWidth / 2 + "px))";
       if (announce && announcement) announcement.textContent = lines.map((line) => line.join(" ")).join(", ");
-      if (cfg.onHover) cfg.onHover(r);
+      if (notify && cfg.onHover) cfg.onHover(r);
     }
-    function hide() {
+    function hide(notify = true) {
       cursor.setAttribute("hidden", ""); tip.setAttribute("hidden", "");
-      if (cfg.onHover && svg.isConnected) cfg.onHover(null);
+      if (notify && cfg.onHover && svg.isConnected) cfg.onHover(null);
     }
     const fromClient = (clientX) => {
       const rect = svg.getBoundingClientRect();
       return nearestIndex(rows, ((clientX - rect.left) / rect.width * W - L) / pw * (xMax - xMin) + xMin);
     };
+    if (!cfg.managedPointers) {
     svg.addEventListener("pointerdown", (e) => { clearTimeout(hideTimer); showAt(fromClient(e.clientX)); });
     svg.addEventListener("pointermove", (e) => { if ((!cfg.keepSelection && e.pointerType === "mouse") || e.buttons) { clearTimeout(hideTimer); showAt(fromClient(e.clientX)); } });
     svg.addEventListener("pointerleave", (e) => { if (!cfg.keepSelection && e.pointerType === "mouse") hide(); });
     svg.addEventListener("pointerup", (e) => { if (!cfg.keepSelection && e.pointerType !== "mouse") { clearTimeout(hideTimer); hideTimer = setTimeout(hide, 3500); } });
     svg.addEventListener("pointercancel", hide);
+    }
     svg.addEventListener("keydown", (e) => {
       const step = Math.max(1, Math.round(rows.length / 60));
       if (e.key === "ArrowRight") { e.preventDefault(); showAt(index + step, true); }
@@ -161,5 +174,5 @@
     return { rows, showAt, hide };
   }
 
-  root.VELOXCharts = { profileChart, gradeColor, nearestIndex, niceStep };
+  root.VELOXCharts = { profileChart, gradeColor, nearestIndex, niceStep, thin };
 })(typeof self !== "undefined" ? self : this);

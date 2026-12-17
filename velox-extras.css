@@ -93,3 +93,31 @@ dialog.vx-sheet::backdrop{background:rgba(3,8,14,.72);backdrop-filter:blur(2px);
 @media(min-width:800px){.diag-layout{grid-template-columns:1fr 1fr}}
 
 #diag-original{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.78rem}
+
+/* Interactive activity profiles share the app's theme and keep native scrolling outside the plots. */
+#activityAnalytics {min-width:0}
+#activityAnalytics details {margin-block:.75rem}
+.ax-gesture,.ax-gesture .vx-svg,.ax-mini {touch-action:pan-y}
+.ax-gesture .vx-svg {animation:none}
+.ax-actions,.ax-options>div {display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}
+.ax-actions button,.ax-options button,#ax-play {min-height:40px;padding:.4rem .8rem;border:1px solid var(--line);border-radius:.6rem;color:inherit;background:var(--panel)}
+.ax-actions button:focus-visible,.ax-options button:focus-visible {outline:2px solid currentColor}
+.ax-options>div {justify-content:space-between}
+.ax-options label,#ax-tools label {display:inline-flex;align-items:center;gap:.5rem}
+.ax-options input,#ax-tools input[type=checkbox] {width:auto}
+.ax-mini {position:relative;margin-block:.6rem;height:42px;background:color-mix(in srgb,currentColor 5%,transparent);border-radius:.4rem;overflow:hidden;color:var(--teal,#219d94)}
+.ax-mini svg {width:100%;height:100%;opacity:.8}
+.ax-mini i {position:absolute;inset-block:0;border:2px solid currentColor;background:color-mix(in srgb,currentColor 11%,transparent);box-sizing:border-box;cursor:grab}
+#ax-analysis-tools output,#ax-legend {display:block;margin-block:.5rem;font-variant-numeric:tabular-nums}
+#ax-analysis-tools input,#ax-analysis-tools select {max-width:100%;min-width:0}
+.ax-fullscreen {position:fixed!important;inset:0!important;z-index:11000;overflow:auto;overscroll-behavior:contain;border-radius:0!important;background:var(--bg,#111c29);padding:max(1rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) max(1rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left))}
+#activityAnalytics [hidden] {display:none!important}
+.ax-gesture .vx-tip {pointer-events:none;max-width:95%;font-size:.77rem}
+.vx-band.vx-band-pause{fill:#9463ce;opacity:.25}
+.vx-band.vx-band-gap{fill:#d78624;opacity:.26}
+.vx-band.vx-band-unknown{fill:#82919e;opacity:.22}
+.vx-band.vx-band-selection{fill:#a452cb;opacity:.24}
+#activityAnalytics:has(#ax-mode option[value="times"]:checked) .analytics-bar b{background:#9173c4}
+.ax-segment-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr));gap:.8rem;margin:1rem 0}
+.ax-segment-metrics dt {color:var(--muted);font-size:.85rem}
+.ax-segment-metrics dd {margin:.15rem 0 0;font-weight:650;font-variant-numeric:tabular-nums}

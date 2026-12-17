@@ -10,13 +10,26 @@
   const value=v=>finite(v)?v:null;
 
   function open(ride,version=Core.CURRENT,parameters=defaults){
-    const stored=Array.isArray(ride.points)?ride.points:[];
-    const raw=ride.rawCapture, prefix=raw?raw.legacyPointCount:stored.length;
-    const inputs=raw?stored.slice(0,prefix).concat(raw.observations.map(Source.project)):stored;
+    const raw=ride.rawCapture,{inputs,prefix}=sourceInputs(ride,raw);
     const stopEvents=[], heights=[];
     const analysis=Core.experiment({...ride,points:inputs},version,parameters,{
       stopEvents,onSmoothed:(index,m)=>{heights[index]=m;}
     });
+    return inspect(ride,raw,inputs,prefix,analysis,parameters,stopEvents,heights);
+  }
+  function sourceInputs(ride,raw){
+    const stored=Array.isArray(ride.points)?ride.points:[];
+    const prefix=raw?raw.legacyPointCount:stored.length;
+    return {prefix,inputs:raw?stored.slice(0,prefix).concat(raw.observations.map(Source.project)):stored};
+  }
+  // An archived product view must inspect the same inputs as its saved calculation.
+  // Legacy calculations use stored points even when a separate raw stream is available.
+  function inspectActivity(ride,analysis,stopEvents){
+    const raw=analysis.decisions?ride.rawCapture:null,{inputs,prefix}=sourceInputs(ride,raw);
+    return inspect(ride,raw,inputs,prefix,analysis,defaults,stopEvents,[]);
+  }
+  function inspect(ride,raw,inputs,prefix,analysis,parameters,stopEvents,heights){
+    const version=analysis.algorithmVersion;
     const speeds=Core.speedProfile(analysis), byPoint=new Map();
     analysis.intervals.forEach((it,i)=>byPoint.set(it.toIndex,{...it,filteredKmh:speeds[i].y}));
     const stopIds=[];
@@ -150,5 +163,5 @@
     return [["version","maxGapSeconds","maxHorizontalAccuracyM",...fields].join(","),
       ...rows.map(r=>[version,parameters.maxGapSeconds,parameters.maxHorizontalAccuracyM,...fields.map(k=>r[k]??"")].join(","))].join("\r\n");
   }
-  return {open,atTime,segments,exportFile,defaults,coordinate};
+  return {open,inspectActivity,atTime,segments,exportFile,defaults,coordinate};
 });

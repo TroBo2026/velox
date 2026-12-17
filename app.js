@@ -1,4 +1,4 @@
-/* VELOX 0.19.3 — local-first cycling tracker */
+/* VELOX 0.20.0 — local-first cycling tracker */
 (() => {
   "use strict";
   if(!window.VELOXCore||!window.VELOXCharts){
@@ -9,7 +9,7 @@
   const DB_NAME = "velox-local";
   const DB_VERSION = window.VELOXStorage.version;
   const STORE = "rides";
-  const APP_VERSION = "0.19.3";
+  const APP_VERSION = "0.20.0";
   const Core = window.VELOXCore;
   const Charts = window.VELOXCharts;
   const $ = (id) => document.getElementById(id);
@@ -276,6 +276,7 @@
   let archiveLimit=40;
   function setPage(page,parent){
     if(currentPage==="wrapped"&&page!=="wrapped")window.VELOXYearView.leave();
+    if(currentPage==="detail" && page!=="detail")window.VELOXAnalyticsView?.leave();
     if(currentPage==="diagnostics"&&page!=="diagnostics")window.VELOXDiagView.leave();
     if(currentPage==="explorer" && page!=="explorer")window.VELOXExplorerView.leave();
     if(currentPage==="explorer" && page!=="explorer" && wrappedMapSelection){
@@ -412,6 +413,68 @@
     });
     return segments;
   }
+  // Optional overlay on the existing local or tile-backed map. Each run stays inside accepted GPS intervals.
+  let analysisPaths=[],analysisLayer=null;
+  function paintAnalysisPaths(){
+    if(analysisLayer){analysisLayer.remove();analysisLayer=null;}
+    const svg=$("detailMap")?.querySelector(".offline-route-svg");
+    svg?.querySelector(".analysis-lines")?.remove();
+    if(!analysisPaths.length)return;
+    if(svg && offlineProjection){
+      const ns="http://www.w3.org/2000/svg",group=document.createElementNS(ns,"g");
+      group.setAttribute("class","analysis-lines");
+      for(const path of analysisPaths){
+        const line=document.createElementNS(ns,"polyline");
+        line.setAttribute("points",path.points.map(p=>offlineProjection(p).join(",")).join(" "));
+        line.setAttribute("fill","none");line.setAttribute("stroke",path.color);line.setAttribute("stroke-width","5");
+        group.append(line);
+      }
+      svg.insertBefore(group,svg.querySelector(".offline-route-start"));
+    }else if(detailMap){
+      analysisLayer=L.layerGroup().addTo(detailMap);
+      for(const path of analysisPaths)L.polyline(path.points.map(p=>[p.lat,p.lon]),{color:path.color,weight:6,interactive:false}).addTo(analysisLayer);
+    }
+  }
+  function analysisMap(c,kind,selection,legend){
+    const layers={
+      speed:[15,25,"km/h",["#86c4fb","#3981ce","#2453a2"]],
+      height:[200,500,"m",["#8bdbc4","#279e88","#126458"]],
+      grade:[-1.5,1.5,"%",["#4a95c8","#8997a2","#cd7736"]],
+      accuracy:[10,25,"m",["#eac77a","#ce842a","#a14526"]]
+    };
+    analysisPaths=[];
+    if(!kind && !selection){legend.textContent="";paintAnalysisPaths();return;}
+    const spec=layers[kind];
+    legend.textContent=spec?"Hell / mittel / dunkel: unter "+spec[0]+", bis "+spec[1]+", darüber ("+spec[2]+"). Grau: ohne Wert.":"Markierter Abschnitt";
+    if(kind==="grade")legend.textContent="Blau unter −1,5 %, Grau bis +1,5 %, Orange darüber. Ohne Wert hellgrau.";
+    const samples=c.elevationProfile.samples,grades=c.gradeSeries;
+    let dist=0,previous=null,si=0,gi=0;
+    for(const it of c.intervals){
+      dist+=it.distanceM;
+      while(si<samples.length && samples[si].distanceM<dist-1e-5)si++;
+      while(gi<grades.length && grades[gi].endM<dist-1e-5)gi++;
+      if(selection && (it.to.t<=selection[0] || it.from.t>=selection[1])){previous=null;continue;}
+      let value=null;
+      if(kind==="speed")value=it.speedKmh;
+      if(kind==="accuracy")value=it.to.accuracy;
+      if(kind==="grade" && grades[gi] && dist>=grades[gi].endM-grades[gi].weightM-1e-5)value=grades[gi].grade;
+      if(kind==="height" && samples[si] && (Math.abs(dist-samples[si].distanceM)<1e-5 ||
+        (si && samples[si].segment===samples[si-1].segment && it.to.t>=samples[si-1].time && it.to.t<=samples[si].time)))value=samples[si].elevationM;
+      const color=spec?Number.isFinite(value)?spec[3][value<spec[0]?0:value<=spec[1]?1:2]:"#a4a9ae":"#ac58c6";
+      function point(t){
+        if(t<=it.from.t)return it.from;if(t>=it.to.t)return it.to;
+        const f=(t-it.from.t)/(it.to.t-it.from.t),delta=((it.to.lon-it.from.lon+540)%360)-180;
+        return {lat:it.from.lat+(it.to.lat-it.from.lat)*f,lon:((it.from.lon+delta*f+540)%360)-180};
+      }
+      const a=selection?point(selection[0]):it.from,b=selection?point(selection[1]):it.to;
+      const last=analysisPaths.at(-1);
+      if(last && previous===it.from && last.color===color)last.points.push(b);
+      else analysisPaths.push({color,points:[a,b]});
+      previous=it.to;
+    }
+    paintAnalysisPaths();
+  }
+
   function drawDetailMap(){
     if(detailMap){detailMap.remove();detailMap=null;detailHoverMarker=null;}
     offlineProjection=null;
@@ -419,7 +482,12 @@
     if(first&&localDetailId!==lastDetailRide?.id&&navigator.onLine&&window.L)detailMap=initMap("detailMap",[first.lat,first.lon]);
     if(!detailMap){
       offlineProjection=renderOfflineRoute("detailMap",routeSegments);
-      setDetailHover(selectedSpeedRow);
+      const svg=$("detailMap")?.querySelector(".offline-route-svg");
+      if(svg && offlineProjection)svg.onclick=e=>{
+        const point=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+        selectMapFix(point.x,point.y,offlineProjection,18*640/svg.clientWidth);
+      };
+      paintAnalysisPaths();setDetailHover(selectedSpeedRow);
       return;
     }
     const bounds=[];
@@ -431,9 +499,21 @@
     });
     const last=routeSegments[routeSegments.length-1].at(-1);
     L.circleMarker([last.lat,last.lon],{radius:6,color:"#07131f",weight:2,fillColor:"#d9b879",fillOpacity:1}).addTo(detailMap).bindPopup("Ende des aufgezeichneten Abschnitts");
+    paintAnalysisPaths();
+    detailMap.on("click",e=>selectMapFix(e.containerPoint.x,e.containerPoint.y,p=>{
+      const xy=detailMap.latLngToContainerPoint([p.lat,p.lon]);return [xy.x,xy.y];
+    },18));
     detailMap.fitBounds(bounds,{padding:[20,20],maxZoom:18});
     setDetailHover(selectedSpeedRow);
     setTimeout(()=>detailMap&&detailMap.invalidateSize(),80);
+  }
+  function selectMapFix(x,y,project,tolerance){
+    let best=null,limit=tolerance*tolerance;
+    for(const segment of detailSegments)for(const p of segment){
+      const [px,py]=project(p),d=(px-x)**2+(py-y)**2;
+      if(d<limit){best=p;limit=d;}
+    }
+    if(best)window.VELOXAnalyticsView?.seek(best.t);
   }
   async function restoreOnlineMaps(){
     if(!navigator.onLine)return;
@@ -547,6 +627,7 @@
     const header='<div class="comparison-scroll"><table class="comparison-table"><thead><tr><th>Messwert</th>'+columns.map(({ride})=>'<th>'+escapeHtml(ride.name||'Fahrradtour')+' · '+escapeHtml(new Date(ride.startedAt).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"}))+'</th>').join("")+'</tr></thead><tbody>';
     const body=rows.map(([label,format])=>'<tr><th>'+label+'</th>'+columns.map(({ride,calc})=>'<td>'+format(calc,ride)+'</td>').join("")+'</tr>').join("");
     host.innerHTML=header+body+'</tbody></table></div><p class="small-note">Verglichen werden '+columns.length+' gespeicherten Aktivitäten. Nur tatsächlich vorhandene GPS-Daten werden berücksichtigt.</p>';
+    window.VELOXInteractive?.comparison(host,columns);
   }
   function selectedMapRides(){
     const filter=$("mapDateFilter")?.value||"all",now=Date.now();
@@ -1111,7 +1192,7 @@
       '<div id="analysisPreview" aria-live="polite"></div></section>':'')+
       '<div class="tracking-actions"><button class="secondary-button" id="renameRide">Umbenennen</button><button class="secondary-button" id="exportGpx">GPX exportieren</button><button class="danger-outline" id="deleteRide">Aktivität löschen</button></div>';
     setPage("detail");
-    drawDetailMap();
+    analysisPaths=[];drawDetailMap();
     if(localDetailId===r.id)$("detailLoadTiles").onclick=async()=>{
       if(!navigator.onLine){showToast("Die Straßenkarte benötigt eine Internetverbindung.");return;}
       const available=await ensureLeaflet();
@@ -1119,7 +1200,7 @@
         localDetailId=null;$("detailLoadTiles").hidden=true;drawDetailMap();
       }
     };
-    window.VELOXAnalyticsView?.detail($("activityAnalytics"),r,c.engine,setDetailHover);
+    window.VELOXAnalyticsView?.detail($("activityAnalytics"),r,c.engine,setDetailHover,(kind,selection,legend)=>analysisMap(c.engine,kind,selection,legend));
     renderElevation(c,hasHeightSpan);
     renderSpeedProfile(c);
     renderGradeProfile(c);
@@ -1184,6 +1265,9 @@
   };
   const gradeRowsOf=(c)=>c.gradeSeries.map(g=>({x:g.distanceM,y:g.grade,segment:g.segment,elevationM:g.elevationM}));
   const gradeLabel=(g)=>(g>=0?"+":"−")+fmt(Math.abs(g),1)+" %";
+  function detailProfile(kind,box,config){
+    if(!window.VELOXAnalyticsView?.register(kind,box,config))Charts.profileChart(box,config);
+  }
   function renderElevation(c,hasHeightSpan){
     const box=$("elevationChart");if(!box)return;
     const p=c.elevationProfile,gradeRows=gradeRowsOf(c);
@@ -1195,8 +1279,8 @@
     box.innerHTML='<div class="elevation-summary"><span class="elevation-stat">Aufstieg <strong>+'+Math.round(p.gain)+' m</strong></span><span class="elevation-stat">Abstieg <strong>−'+Math.round(p.loss)+' m</strong></span><span class="elevation-stat">Höhenbereich <strong>'+Math.round(p.minimum)+'–'+Math.round(p.maximum)+' m</strong></span></div>'+
       '<div class="vx-plot" id="elevationPlot"></div>'+
       '<div class="grade-profile-legend"><span><i class="grade-up"></i>Anstieg</span><span><i class="grade-flat"></i>Flach</span><span><i class="grade-down"></i>Gefälle</span><span class="legend-context">Farbe = Steigung</span></div>'+
-      '<p class="elevation-footnote">Höhenprofil aus '+p.validCount+' von '+p.totalCount+' GPS-Punkten, über Strecke geglättet und alle '+p.stepM+' m abgetastet. Aufstieg und Abstieg zählen erst ab '+fmt(p.climbThresholdM,1)+' m echter Höhenänderung, damit GPS-Rauschen nicht als Höhenmeter zählt. Tippe oder ziehe über die Grafik, um Werte zu sehen; die Position erscheint auf der Karte.</p>';
-    Charts.profileChart($("elevationPlot"),{
+      '<p class="elevation-footnote">Höhenprofil aus '+p.validCount+' von '+p.totalCount+' GPS-Punkten, über Strecke geglättet und alle '+p.stepM+' m abgetastet. Aufstieg und Abstieg zählen erst ab '+fmt(p.climbThresholdM,1)+' m echter Höhenänderung, damit GPS-Rauschen nicht als Höhenmeter zählt. Tippen wählt die Position auf der Karte. Zwei Finger zoomen, horizontales Ziehen verschiebt den Ausschnitt.</p>';
+    detailProfile("height",$("elevationPlot"),{
       rows:detailRows,xMax:Math.max(1,p.distanceM),yTitle:"Höhe (m)",unit:"m",height:210,extremes:true,minPad:4,
       bands:climb?[{from:climb.startM,to:climb.endM,label:"Längster Anstieg"}]:[],
       colorAt:(a,b)=>{const g=nearRow(gradeRows,(a.x+b.x)/2,60);return g?Charts.gradeColor(g.y):"#8fa6b8";},
@@ -1217,7 +1301,7 @@
       '<div class="vx-plot" id="gradePlot"></div>'+
       '<div class="grade-profile-legend"><span><i class="grade-up"></i>Anstieg</span><span><i class="grade-flat"></i>Flach</span><span><i class="grade-down"></i>Gefälle</span></div>'+
       '<p class="elevation-footnote">Steigung = Höhenunterschied über mindestens 50 m Strecke aus geglätteten GPS-Höhen. Kurze Spitzen sind GPS-Näherungen, keine vermessenen Straßensteigungen. GPS-Lücken bleiben getrennt.</p>';
-    Charts.profileChart($("gradePlot"),{
+    detailProfile("grade",$("gradePlot"),{
       rows,xMax:Math.max(1,c.elevationProfile.distanceM),yTitle:"Steigung (%)",height:170,baseline:"zero",yMin:-limit,yMax:limit,
       yFormat:(v)=>fmt(v,0),
       colorAt:(a,b)=>Charts.gradeColor((a.y+b.y)/2),
@@ -1236,7 +1320,7 @@
     box.innerHTML='<p class="speed-help">Tippe auf die Kurve, um die Stelle auf der Karte zu markieren.</p>'+
       '<div class="vx-plot" id="speedPlot"></div><p class="elevation-footnote">Die gestrichelte Linie zeigt dein Ø-Tempo in Bewegung. Die Kurve glättet bis zu fünf benachbarte Fahrintervalle.'+
       (gaps?' Unterbrechungen trennen die Kurve.':'')+'</p>';
-    Charts.profileChart($("speedPlot"),{rows,xMax:c.distanceM,yTitle:"km/h",unit:"km/h",height:180,yMin:0,snapMin:true,minPad:2,reference:c.averageSpeed,colorAt:(x,y)=>color((x.y+y.y)/2),
+    detailProfile("speed",$("speedPlot"),{rows,xMax:c.distanceM,yTitle:"km/h",unit:"km/h",height:180,yMin:0,snapMin:true,minPad:2,reference:c.averageSpeed,colorAt:(x,y)=>color((x.y+y.y)/2),
       tooltip:row=>[["Strecke",fmt(row.x/1000,2)+" km"],["Tempo",fmt(row.y)+" km/h"]],
       keepSelection:true,onHover:row=>{selectedSpeedRow=row;setDetailHover(row);},ariaLabel:"Geschwindigkeitsprofil, durchschnittlich "+fmt(c.averageSpeed)+" Kilometer pro Stunde."});
   }
