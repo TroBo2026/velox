@@ -34,7 +34,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=root)) as se
     p.keyboard.press("ArrowRight")
     assert plot.locator(".vx-tip").is_visible()
     p.locator("#ax-axis").select_option("time")
-    p.get_by_text("Abschnitt analysieren",exact=True).click()
+    section=p.get_by_text("Abschnitt analysieren",exact=True)
+    section.scroll_into_view_if_needed()
+    section.tap()
     p.locator("#ax-visible").tap()
     assert "Gesamtzeit" in p.locator("#ax-result").inner_text()
     for theme in ["light","dark"]:
