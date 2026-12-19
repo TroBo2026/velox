@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.1 – Klarere Zoomansicht
+
+Die Tourenprofile zeigen die sichtbaren Grenzen direkt bei den Zoomtasten. Unter dem Diagramm markiert ein verschiebbares Fenster den Ausschnitt in der Messwertfarbe. Kleine Ausschnitte verwenden Meter oder Sekunden. Das Tempodetail nutzt wieder seine ursprüngliche Geschwindigkeitsfarbskala.
+
 ## 0.20.0 – Interaktive Tourenanalyse
 
 Zoombare Profile, gekoppelte Messquellen, Segmentauswertung und Ereignisauswahl in den Tourendetails.

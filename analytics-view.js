@@ -28,9 +28,7 @@
     const options=Object.entries(groups).map(([label,keys])=>'<optgroup label="'+label+'">'+keys.map(k=>'<option value="'+k+'">'+modes[k][0]+'</option>').join("")+'</optgroup>').join("");
     const controls='<div class="analytics-controls"><label>Diagramm<select id="ax-mode">'+options+'</select></label>'+
       '<label id="ax-hill-field" hidden>Abschnitt<select id="ax-hill">'+extra.hills.map((h,i)=>'<option value="'+i+'">'+(h.direction>0?"Anstieg":"Abfahrt")+' · '+number(h.startM/1000,"km",2)+'</option>').join("")+'</select></label>'+
-      '<label id="ax-axis-field">Achse<select id="ax-axis"><option value="distance">Distanz</option><option value="time">Zeit</option></select></label>'+
-      '<label id="ax-zoom-field">Zoom<select id="ax-zoom"><option value="1">Gesamt</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>'+
-      '<label id="ax-pan-field" hidden>Ausschnitt verschieben<input id="ax-pan" type="range" min="0" max="100" value="0"></label></div>';
+      '<label id="ax-axis-field">Achse<select id="ax-axis"><option value="distance">Distanz</option><option value="time">Zeit</option></select></label></div>';
     host.innerHTML='<h3>Aktivitätsanalyse</h3>'+controls+'<p class="small-note" id="ax-info"></p><div id="ax-plot" class="vx-plot"></div>'+
       '<details class="analytics-facts"><summary>Erweiterte Kennzahlen</summary><dl id="ax-facts"></dl></details>';
     const el=id=>host.querySelector("#ax-"+id);
@@ -63,10 +61,10 @@
     const inspect=()=>measurements??=window.VELOXDiagnostics.inspectActivity(ride,c,extra.stops);
     session=window.VELOXInteractive.mount(host,ride,c,extra,inspect,onHover,onLayer);
     function draw(){
-      const mode=el("mode").value,unit=modes[mode][1],zoom=Number(el("zoom").value);
+      const mode=el("mode").value,unit=modes[mode][1];
       const bar=["stops","zones","times","splits","coverage","intervals"].includes(mode);
-      el("axis-field").hidden=bar;el("zoom-field").hidden=bar;
-      el("hill-field").hidden=mode!=="hill";el("pan-field").hidden=bar||zoom===1;
+      el("axis-field").hidden=bar;
+      el("hill-field").hidden=mode!=="hill";
       el("info").textContent="";el("plot").onclick=null;onHover(null);
       session.configure(mode,el("axis").value==="time",Number(el("hill").value),bar);
       if(mode==="zones")return drawBars(c.speedZones.map(z=>({label:z.label,value:z.seconds})),unit);
