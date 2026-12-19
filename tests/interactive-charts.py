@@ -48,6 +48,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=root)) as se
     page.locator('#allRides [data-ride="Profil A"]').click()
     plot = page.locator("#ax-plot")
     plot.locator("svg").wait_for()
+    for mode,color in [("accuracy","rgb(197, 123, 34)"),("height","rgb(21, 157, 135)"),("speed","rgb(53, 127, 209)")]:
+        page.locator("#ax-mode").select_option(mode)
+        assert page.locator("#ax-mini").evaluate("e=>getComputedStyle(e).color")==color
     page.locator("#ax-axis").select_option("time")
     page.locator("#ax-tools summary").click()
     page.get_by_label("GPS-Genauigkeit", exact=True).check()
@@ -72,6 +75,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=root)) as se
         touch("touchStart",[(x,y)])
         touch("touchEnd",[])
     total = window()[1]
+    initial_range=page.locator("#ax-range").inner_text()
     scroll = page.evaluate("scrollY")
     touch("touchStart",[(px(.2),y),(px(.4),y)])
     for i in range(1,6):
@@ -81,6 +85,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=root)) as se
     a,b = window()
     assert abs((b-a)/total-.5)<.015 and abs((a+.3*(b-a))/total-.3)<.01,(a,b,total)
     assert abs(scroll-page.evaluate("scrollY"))<2,(scroll,page.evaluate("scrollY"),rect,plot.bounding_box())
+    assert page.locator("#ax-range").inner_text()!=initial_range
+    assert page.locator("#ax-pan").get_attribute("aria-valuetext")==page.locator("#ax-range").inner_text()
     assert plot.locator(".vx-tip").is_hidden()
     assert page.locator("#ax-stack .vx-plot").first.get_attribute("data-range-start")==str(plot.get_attribute("data-range-start"))
     touch("touchStart",[(px(.65),y)])

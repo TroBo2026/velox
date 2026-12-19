@@ -1,4 +1,4 @@
-/* VELOX 0.20.0 — local-first cycling tracker */
+/* VELOX 0.20.1 — local-first cycling tracker */
 (() => {
   "use strict";
   if(!window.VELOXCore||!window.VELOXCharts){
@@ -9,7 +9,7 @@
   const DB_NAME = "velox-local";
   const DB_VERSION = window.VELOXStorage.version;
   const STORE = "rides";
-  const APP_VERSION = "0.20.0";
+  const APP_VERSION = "0.20.1";
   const Core = window.VELOXCore;
   const Charts = window.VELOXCharts;
   const $ = (id) => document.getElementById(id);

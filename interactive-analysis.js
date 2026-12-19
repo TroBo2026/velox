@@ -24,14 +24,27 @@
     const cache=new Map(),panels=new Map(),ranges=new Map();
     const plot=$("plot");
     plot.insertAdjacentHTML("beforebegin",`
-      <div id="ax-tools" class="ax-tools">
-        <div class="ax-actions"><button type="button" id="ax-minus" aria-label="Verkleinern">−</button><button type="button" id="ax-plus" aria-label="Vergrößern">+</button>
-        <button type="button" id="ax-reset">Gesamtansicht</button><button type="button" id="ax-full" aria-pressed="false">Vollbild</button></div>
-        <div class="ax-mini" id="ax-mini" aria-hidden="true"><svg viewBox="0 0 300 36" preserveAspectRatio="none"></svg><i></i></div>
-        <p class="small-note">Zwei Finger zoomen, horizontal ziehen verschiebt. Tippen wählt einen Punkt, Doppeltippen zeigt die ganze Tour. Am Desktop zoomt das Mausrad im fokussierten Diagramm. Violett: Pause · Orange: Lücke · Grau: ungeklärt.</p><details><summary>Profile und Messquellen</summary><div id="ax-sources" class="ax-options"></div>
-        <label><input id="ax-linked" type="checkbox" checked> Ausschnitt und Messpunkt koppeln</label></details>
+      <div id="ax-toolbar" class="ax-toolbar">
+        <div class="ax-window-heading"><span>Sichtbarer Abschnitt</span><strong id="ax-range"></strong></div>
+        <div class="ax-zoom-group" role="group" aria-label="Diagrammzoom">
+          <button type="button" id="ax-minus" aria-label="Verkleinern">−</button>
+          <select id="ax-zoom" aria-label="Zoomstufe"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select>
+          <button type="button" id="ax-plus" aria-label="Vergrößern">+</button>
+        </div>
       </div>`);
-    plot.insertAdjacentHTML("afterend",`<div id="ax-stack"></div><div id="ax-analysis-tools">
+    plot.insertAdjacentHTML("afterend",`<div id="ax-tools" class="ax-tools">
+      <div class="ax-mini" id="ax-mini">
+        <svg aria-hidden="true" viewBox="0 0 300 36" preserveAspectRatio="none"></svg><i aria-hidden="true"></i>
+        <input id="ax-pan" type="range" min="0" max="100" step="any" value="0" aria-label="Sichtbaren Abschnitt verschieben">
+      </div>
+      <div class="ax-overview-footer"><span id="ax-extent"></span><div class="ax-actions">
+        <button type="button" id="ax-reset">Gesamtansicht</button><button type="button" id="ax-full" aria-pressed="false">Vollbild</button>
+      </div></div>
+      <div id="ax-band-legend" class="ax-band-legend"></div>
+      <details><summary>Profile und Bedienung</summary><div id="ax-sources" class="ax-options"></div>
+        <label><input id="ax-linked" type="checkbox" checked> Ausschnitt und Messpunkt koppeln</label>
+        <p class="small-note">Zwei Finger zoomen. Ziehe die Kurve oder das markierte Fenster in der Übersicht, um den Ausschnitt zu verschieben. Ein Tipp wählt einen Messpunkt. Doppeltippen zeigt die ganze Tour. Am Desktop zoomt das Mausrad im fokussierten Diagramm.</p></details>
+      </div><div id="ax-stack"></div><div id="ax-analysis-tools">
       <details><summary>Abschnitt analysieren</summary><div class="analytics-controls"><label><span id="ax-from-label">Von</span><input aria-describedby="ax-basis" inputmode="decimal" id="ax-from" type="number" step="any"></label>
       <label><span id="ax-to-label">Bis</span><input aria-describedby="ax-basis" inputmode="decimal" id="ax-to" type="number" step="any"></label></div><p id="ax-basis" class="small-note"></p>
       <div class="ax-actions"><button id="ax-apply">Abschnitt markieren</button><button id="ax-visible">Sichtfenster verwenden</button><button id="ax-clear">Auswahl löschen</button></div>
@@ -188,9 +201,10 @@
       if(config?.bands)for(const band of config.bands)bands.push({...band,
         from:time?(model.timeAt(band.from,"start")-start)/1000:band.from,to:time?(model.timeAt(band.to,"end")-start)/1000:band.to});
       const colorAt=config?.colorAt && kind==="height"?(a,b)=>config.colorAt({...a,x:a.distanceM},{...b,x:b.distanceM}):
-        config?.colorAt && kind==="grade"?config.colorAt:()=>color;
+        config?.colorAt??(()=>color);
       const hadFocus=p.box.contains(document.activeElement);
-      p.chart=C.profileChart(p.box,{...config,validRows:true,rows:visible,xMin:a,xMax:b,axisScale:time?60:1000,axisUnit:time?"min":"km",
+      const fine=time?b-a<=120:b-a<=1000;
+      p.chart=C.profileChart(p.box,{...config,validRows:true,rows:visible,xMin:a,xMax:b,axisScale:fine?1:time?60:1000,axisUnit:fine?(time?"s":"m"):(time?"min":"km"),
         yTitle:title+" · "+unit,unit,ariaLabel:title,colorAt,areaColor:color,bands,keepSelection:true,managedPointers:true,
         tooltip:r=>{const raw=sourceAt(r.time);return [["Zeit · Distanz",num((r.time-start)/1000,"s")+" · "+num(r.distanceM,"m")],
           [title,num(r.y,unit)],[source,raw?.time===r.time?words(raw.reason):"Profil · "+({high:"hohe",medium:"mittlere",low:"geringe",unrated:"unbekannte"}[c.elevationQuality]??"unbekannte")+" Qualität"]];},
@@ -198,18 +212,42 @@
       if(hadFocus)p.box.querySelector("svg")?.focus({preventScroll:true});
       const t=$("linked").checked?stamp:p.stamp;if(t!=null)cursor(p,t);
     }
+    function rangeText(a,b){
+      if(!time){
+        if(b-a<=1000)return formats[b-a<10?1:0].format(a)+" – "+num(b,"m",b-a<10?1:0);
+        return formats[2].format(a/1000)+" – "+num(b/1000,"km",2);
+      }
+      if(b-a<10)return formats[1].format(a)+" – "+num(b,"s",1);
+      const clock=value=>{
+        const sec=Math.round(value),hh=Math.floor(sec/3600),mm=Math.floor(sec/60)%60;
+        return (b>=3600?hh+":"+String(mm).padStart(2,"0"):mm)+":"+String(sec%60).padStart(2,"0");
+      };
+      return clock(a)+" – "+clock(b)+(b>=3600?" h":" min");
+    }
     function overview(){
       const rows=rowsFor(primary),mini=$("mini"),[a,b]=range(main),span=domain[1]-domain[0];
       const key=[primary,time,hill,domain[0],domain[1]].join("/");
       if(key!==miniKey){
-        miniKey=key;const points=C.thin(rows,200);let lo=Infinity,hi=-Infinity;
+        miniKey=key;
+        host.style.setProperty("--ax-series",meta[primary][2]);
+        $("extent").textContent="Übersicht · "+rangeText(domain[0],domain[1]);
+        const legend=$("band-legend"),types=new Set(breaks.map(v=>v.type));
+        legend.replaceChildren();
+        for(const [type,label] of [["pause","Pause"],["gap","GPS-Lücke"],["unknown","Ungeklärt"]]){
+          if(types.has(type)){const tag=document.createElement("span");tag.className="ax-key-"+type;tag.textContent=label;legend.append(tag);}
+        }
+        const selected=document.createElement("span");selected.className="ax-key-selection";selected.textContent="Ausgewählter Abschnitt";legend.append(selected);
+        const points=C.thin(rows,200);let lo=Infinity,hi=-Infinity;
         for(const p of points){lo=Math.min(lo,p.y);hi=Math.max(hi,p.y);}
         const d=points.map((p,i)=>(i && p.segment===points[i-1].segment?"L":"M")+
           (300*(p.x-domain[0])/span).toFixed(2)+" "+(32-28*(p.y-lo)/(hi-lo||1)).toFixed(2)).join(" ");
         mini.querySelector("svg").innerHTML='<path fill="none" stroke="currentColor" d="'+d+'"/>';
       }
       const box=mini.querySelector("i");box.style.left=(100*(a-domain[0])/span)+"%";box.style.width=(100*(b-a)/span)+"%";
-      $("pan-field").hidden=false;
+      $("band-legend").querySelector(".ax-key-selection").hidden=!selection;
+      const rangeLabel=rangeText(a,b);
+      $("range").textContent=rangeLabel;$("pan").setAttribute("aria-valuetext",rangeLabel);
+      $("reset").disabled=b-a>=span-1e-8;
       $("pan").disabled=b-a>=span-1e-8;
       $("pan").value=span>b-a?100*(a-domain[0])/(span-(b-a)):0;
       const zoom=span/(b-a),preset=[1,2,4,8].find(v=>Math.abs(v-zoom)<.00001);
@@ -223,7 +261,7 @@
     }
     function configure(mode,isTime,h,bar){
       active=!bar;
-      for(const id of ["tools","stack","analysis-tools"])$(id).hidden=bar;
+      for(const id of ["toolbar","tools","stack","analysis-tools"])$(id).hidden=bar;
       plot.classList.toggle("ax-gesture",!bar);
       if(bar){pause();return;}
       const axisChange=time!==isTime;
